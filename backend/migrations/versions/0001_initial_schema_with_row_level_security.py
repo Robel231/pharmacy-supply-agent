@@ -226,6 +226,7 @@ def upgrade() -> None:
     sa.Column('review_period_days', sa.Integer(), nullable=False),
     sa.Column('forecast_horizon_days', sa.Integer(), nullable=False),
     sa.Column('transfer_handling_cost', sa.BigInteger(), nullable=False),
+    sa.Column('transfer_fixed_cost', sa.BigInteger(), nullable=False),
     sa.Column('min_shelf_life_accept_days', sa.Integer(), nullable=False),
     sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),

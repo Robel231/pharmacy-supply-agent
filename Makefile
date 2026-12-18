@@ -6,11 +6,12 @@ SEED ?= 42
 DATE ?=
 BUDGET ?= 150000
 
-.PHONY: help install db dbsetup migrate seed check lint format typecheck test plan api
+.PHONY: help install db dbsetup migrate reset-db seed check lint format typecheck test plan api
 
 help:
 	@echo "make db         start local Postgres (docker compose, port 5544)"
 	@echo "make migrate    create the app role and databases, then alembic upgrade head"
+	@echo "make reset-db   drop every table in the dev database and migrate again"
 	@echo "make seed       load the deterministic demo data (SEED=$(SEED))"
 	@echo "make check      ruff + mypy + pytest"
 	@echo "make plan       print the buying plan (DATE=YYYY-MM-DD BUDGET=birr)"
@@ -27,6 +28,9 @@ dbsetup: install
 
 migrate: dbsetup
 	$(BACKEND) $(UV) alembic upgrade head
+
+reset-db: install
+	$(BACKEND) $(UV) python -m app.dbsetup --reset && $(UV) alembic upgrade head
 
 seed:
 	$(BACKEND) $(UV) python -m app.seed --seed $(SEED)

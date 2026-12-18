@@ -77,6 +77,7 @@ class TenantSettings(Base, TimestampMixin):
     min_sell_margin_days: Mapped[int] = mapped_column(Integer, default=30)
     review_period_days: Mapped[int] = mapped_column(Integer, default=7)
     forecast_horizon_days: Mapped[int] = mapped_column(Integer, default=28)
-    transfer_handling_cost: Mapped[int] = mapped_column(BigInteger, default=150)  # per unit
+    transfer_handling_cost: Mapped[int] = mapped_column(BigInteger, default=50)  # per unit
+    transfer_fixed_cost: Mapped[int] = mapped_column(BigInteger, default=40_00)  # per line
     min_shelf_life_accept_days: Mapped[int] = mapped_column(Integer, default=180)
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())

@@ -54,9 +54,23 @@ def ensure_database(admin_url: str, db_name: str) -> bool:
     return not exists
 
 
+def reset_schema(admin_url: str, app_role: str) -> None:
+    """Drop and recreate the `public` schema (all tables, data and migrations state)."""
+    engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+    with engine.connect() as conn:
+        ident = conn.dialect.identifier_preparer.quote(app_role)
+        conn.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+        conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {ident}"))
+    engine.dispose()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip-test-db", action="store_true")
+    parser.add_argument(
+        "--reset", action="store_true", help="drop all tables in the dev database first"
+    )
     args = parser.parse_args()
     s = get_settings()
     ensure_role(s.migration_database_url, s.app_db_role, s.app_db_password)
@@ -69,6 +83,9 @@ def main() -> None:
         created = ensure_database(url, name)
         print(f"database {name}: {'created' if created else 'exists'}")
     print(f"role {s.app_db_role}: ready")
+    if args.reset:
+        reset_schema(s.migration_database_url, s.app_db_role)
+        print(f"database {make_url(s.migration_database_url).database}: schema reset")
 
 
 if __name__ == "__main__":
