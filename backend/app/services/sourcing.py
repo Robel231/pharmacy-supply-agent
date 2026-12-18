@@ -399,13 +399,19 @@ def _award(ctx: Ctx, rfqs: list[RFQ]) -> list[int]:
         for sid, st in stats.items()
     }
     today = ctx.now.astimezone(EAT).date()
-    quotes = list(
-        ctx.session.scalars(
-            select(Quote).where(
-                Quote.rfq_id.in_([r.id for r in rfqs]), Quote.status == QuoteStatus.RECEIVED
-            )
+    # The latest quote per supplier and product; a countered price stands if the
+    # supplier never answered the counter-offer.
+    latest: dict[tuple[int, int], Quote] = {}
+    for q in ctx.session.scalars(
+        select(Quote)
+        .where(
+            Quote.rfq_id.in_([r.id for r in rfqs]),
+            Quote.status.in_((QuoteStatus.RECEIVED, QuoteStatus.COUNTERED)),
         )
-    )
+        .order_by(Quote.id)
+    ):
+        latest[(q.supplier_id, q.product_id)] = q
+    quotes = list(latest.values())
     by_product: dict[int, list[Quote]] = defaultdict(list)
     for q in quotes:
         if q.valid_until is None or q.valid_until >= today:

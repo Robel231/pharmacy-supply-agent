@@ -37,6 +37,7 @@ FIXTURES_DIR = Path(__file__).resolve().parents[3] / "fixtures" / "llm"
 
 class FakeLLM:
     name = "fake"
+    rate_limited = False  # replays cost nothing; see LLM._call
 
     def __init__(self, fixtures_dir: Path | None = FIXTURES_DIR, *, scripted: bool = True) -> None:
         self.recordings: dict[str, dict[str, Any]] = {}
@@ -92,6 +93,7 @@ class RecordingBackend:
     def __init__(self, inner: LLMBackend, fixtures_dir: Path = FIXTURES_DIR) -> None:
         self.inner = inner
         self.name = f"recording:{inner.name}"
+        self.rate_limited: bool = getattr(inner, "rate_limited", True)
         self.dir = fixtures_dir
 
     def generate(self, request: LLMRequest) -> LLMResponse:

@@ -79,7 +79,7 @@ def parse_message(ctx: Ctx, msg: MailMessage, ref: str) -> SupplierMessage:
     return out.value
 
 
-def _thread_target(ctx: Ctx, msg: MailMessage) -> RFQ | PurchaseOrder | None:
+def thread_target(ctx: Ctx, msg: MailMessage) -> RFQ | PurchaseOrder | None:
     if msg.thread_id:
         rfq = ctx.session.scalar(select(RFQ).where(RFQ.thread_id == msg.thread_id))
         if rfq is not None:
@@ -109,7 +109,7 @@ def process_message(ctx: Ctx, msg: MailMessage) -> str:
     row.read_at = ctx.now
     if msg.from_addr.lower() == ctx.pharmacy_address.lower():
         return ""
-    target = _thread_target(ctx, msg)
+    target = thread_target(ctx, msg)
     if target is None:
         audit(
             ctx,

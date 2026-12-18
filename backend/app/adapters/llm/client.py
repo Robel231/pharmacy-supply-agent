@@ -231,7 +231,9 @@ class LLM:
                 return resp, Usage(0, 0, 0, 1, 1)
         attempt = 0
         while True:
-            self._bucket(req.tier).acquire()
+            # Replayed backends (FakeLLM) cost nothing and need no rate limit.
+            if getattr(self.backend, "rate_limited", True):
+                self._bucket(req.tier).acquire()
             t0 = time.perf_counter()
             try:
                 resp = self.backend.generate(req)
