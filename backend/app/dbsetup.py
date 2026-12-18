@@ -14,11 +14,33 @@ On a managed Postgres such as Neon, create the role once by hand instead (see
 from __future__ import annotations
 
 import argparse
+import time
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
 
 from app.config import get_settings
+
+
+def wait_for_server(admin_url: str, timeout_s: float = 60.0) -> None:
+    """Block until Postgres accepts connections: right after `docker compose up -d` a
+    fresh volume is still running initdb, and the server restarts once in between."""
+    url = make_url(admin_url).set(database="postgres")
+    engine = create_engine(url, isolation_level="AUTOCOMMIT")
+    deadline = time.monotonic() + timeout_s
+    try:
+        while True:
+            try:
+                with engine.connect() as conn:
+                    conn.execute(text("SELECT 1"))
+                return
+            except OperationalError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(1.0)
+    finally:
+        engine.dispose()
 
 
 def ensure_role(admin_url: str, role: str, password: str) -> None:
@@ -73,6 +95,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     s = get_settings()
+    wait_for_server(s.migration_database_url)
     ensure_role(s.migration_database_url, s.app_db_role, s.app_db_password)
     urls = [s.migration_database_url]
     if not args.skip_test_db:

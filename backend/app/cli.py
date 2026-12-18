@@ -112,7 +112,9 @@ def print_report(r: PlanReport, top: int) -> None:
         out(f"  {prod[a.product_id][:40]:<41}{br[a.branch_id]:<11}{a.qty:>5} units, "
             f"{a.days_left:>3} d left, P(sell all) {a.p_sell_all:.2f}, best action: {act}\n")  # fmt: skip
 
-    out("\nMarginal value curve (re-solved at each budget)\n")
+    out(
+        "\nMarginal value curve (re-solved at each budget; at 0 birr only the transfers protect sales)\n"
+    )
     out(f"{'Budget':>12}{'Spend':>12}{'Protected sales':>17}{'Extra per birr':>16}  Gains most\n")
     prev = None
     for c in r.curve:

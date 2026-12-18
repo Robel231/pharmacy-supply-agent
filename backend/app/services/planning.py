@@ -440,9 +440,10 @@ def load_inputs(
 
 
 def default_curve_budgets(budget: int) -> list[int]:
-    """Budget steps for the marginal value curve: 25% to 200% of the budget, plus the
-    budget + 10,000 birr point behind "what would the next 10,000 birr buy"."""
-    steps = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+    """Budget steps for the marginal value curve: nothing (transfers only, which need no
+    cash), then 25% to 200% of the budget, plus the budget + 10,000 birr point behind
+    "what would the next 10,000 birr buy"."""
+    steps = [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
     out = {round(budget * f) for f in steps}
     out.add(budget + 10_000_00)
     return sorted(out)

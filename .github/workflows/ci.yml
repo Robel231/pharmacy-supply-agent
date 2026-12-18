@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      # Same port and owner credentials as docker-compose.yml, so the defaults in
+      # backend/app/config.py work unchanged.
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pharmacy
+          POSTGRES_PASSWORD: pharmacy
+          POSTGRES_DB: pharmacy
+        ports:
+          - 5544:5432
+        options: >-
+          --health-cmd "pg_isready -U pharmacy -d pharmacy"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install Python 3.12 and dependencies
+        run: |
+          uv python install 3.12
+          uv sync --locked
+
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Types
+        run: uv run mypy
+
+      - name: Create the app role and databases, migrate
+        run: |
+          uv run python -m app.dbsetup
+          uv run alembic upgrade head
+
+      - name: Tests (unit and Postgres integration)
+        run: uv run pytest -q
+
+      - name: Seed the demo data and print a plan
+        run: |
+          uv run python -m app.seed --seed 42
+          uv run python -m app.cli plan --budget 150000 --top 5
