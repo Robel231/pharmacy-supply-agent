@@ -44,7 +44,9 @@ def wait_for_server(admin_url: str, timeout_s: float = 60.0) -> None:
 
 
 def ensure_role(admin_url: str, role: str, password: str) -> None:
-    engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+    # Roles are cluster-wide: use the maintenance DB, since the app DB may not exist yet.
+    url = make_url(admin_url).set(database="postgres")
+    engine = create_engine(url, isolation_level="AUTOCOMMIT")
     with engine.connect() as conn:
         exists = conn.execute(
             text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}
