@@ -1,5 +1,28 @@
 # Progress
 
+## Status at delivery (18 December 2026)
+
+The sections below were written phase by phase and are not rewritten. Where they say "no
+frontend yet" or "no frontend pages for these endpoints", read this section instead. There
+are no separate Phase 2, 4 or 5 sections; what they delivered is summarised here.
+
+- **Backend:** all phases are built and merged on `dev`: agents, actions and the policy
+  engine, order state machine, sourcing with RFQs and counter-offers, LocalMailbox and a Gmail
+  provider, job queue and worker, supplier simulator, evals, receiving, recalls, expiry risk
+  and the backtest.
+- **Web app:** every page in the navigation is wired to `/api/v1` except **Inventory**, which
+  shows an empty state because there is no inventory or per-product forecast endpoint. Chat
+  answers come back whole, not streamed.
+- **Telegram:** briefings, approve/reject/why buttons, `/briefing`, `/pending`, `/plan`, free
+  text to the chat agent, and a one-time link command. **Invoice photos and voice notes are
+  not built.**
+- **Deploy:** a backend image (`backend/Dockerfile`, `backend/deploy/start.sh`) runs the API,
+  worker with schedules, simulator and bot in one container; the frontend is on Vercel. No
+  Cloud Run config or `render.yaml`; no `docs/demo.md`.
+- **Not built:** CSV and Google Sheets onboarding, Amharic, a nightly backtest refresh.
+- **Checks:** `make check` green: ruff, mypy, 443 tests.
+- **Reading order for a reviewer:** the root `README.md`, then this file.
+
 ## Phase 1: foundation, data, forecasting, optimiser (done)
 
 Branch `dev`, not pushed. `make check` is green from a fresh database volume:
