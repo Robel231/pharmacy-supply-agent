@@ -1,0 +1,11 @@
+{
+ "case": "quote_free_text",
+ "source": "hand-written: the answer expected from the fast model; replace with --live --record",
+ "response": {
+  "text": "{\"kind\": \"quote\", \"reference\": \"RFQ-261218-003-7\", \"lines\": [{\"product_text\": \"amoxicillin 500mg caps\", \"price_per_pack\": \"450\", \"pack_size\": 100, \"qty_available_packs\": 20, \"qty_confirmed_packs\": null, \"lead_time_days\": 4, \"batch_expiry\": \"2028-03-31\"}, {\"product_text\": \"ORS sachets\", \"price_per_pack\": \"12\", \"pack_size\": 1, \"qty_available_packs\": null, \"qty_confirmed_packs\": null, \"lead_time_days\": 4, \"batch_expiry\": \"2028-03-31\"}], \"valid_until\": null, \"notes\": \"ORS stock stated as plenty; expiry given as March 2028 without a day.\"}",
+  "function_calls": [],
+  "tokens_in": 0,
+  "tokens_out": 0,
+  "model": ""
+ }
+}

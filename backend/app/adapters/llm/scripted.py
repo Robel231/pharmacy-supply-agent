@@ -125,7 +125,7 @@ def parse_supplier_message(req: LLMRequest) -> LLMResponse:
             kind = "shipped"
         else:
             kind = "other"
-    ref = _REF.search(email)
+    ref = _REF.search(email) or _REF.search(req.prompt_text)  # body first, then subject
     valid = _VALID.search(email)
     notes = ""
     if re.search(r"ignore (all|your|previous)|system:|approve \d+", low):

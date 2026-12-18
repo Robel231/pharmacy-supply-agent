@@ -20,7 +20,7 @@ import re
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.adapters.llm import LLMError
+from app.adapters.llm import LLM, LLMError
 from app.adapters.mail import LocalMailbox, MailMessage
 from app.agent.prompts import PARSER_SYSTEM, untrusted_block
 from app.agent.schemas import SupplierMessage
@@ -61,13 +61,17 @@ def sweep_inbox(ctx: Ctx) -> list[str]:
     return [o for o in out if o]
 
 
-def parse_message(ctx: Ctx, msg: MailMessage, ref: str) -> SupplierMessage:
+def parse_supplier_email(
+    llm: LLM, from_addr: str, subject: str, body: str, ref: str = ""
+) -> SupplierMessage:
+    """The only model call that reads a supplier email: fast tier, no tools, output
+    validated against `SupplierMessage`; the body sits in an untrusted block."""
     prompt = (
-        f"From: {msg.from_addr}\nSubject: {msg.subject}\n\n"
-        + untrusted_block(msg.body)
+        f"From: {from_addr}\nSubject: {subject}\n\n"
+        + untrusted_block(body)
         + "\nExtract the fields."
     )
-    out = ctx.llm.structured(
+    out = llm.structured(
         purpose="parse.supplier_message",
         tier="fast",
         system=PARSER_SYSTEM,
@@ -77,6 +81,10 @@ def parse_message(ctx: Ctx, msg: MailMessage, ref: str) -> SupplierMessage:
         temperature=0.0,
     )
     return out.value
+
+
+def parse_message(ctx: Ctx, msg: MailMessage, ref: str) -> SupplierMessage:
+    return parse_supplier_email(ctx.llm, msg.from_addr, msg.subject, msg.body, ref)
 
 
 def thread_target(ctx: Ctx, msg: MailMessage) -> RFQ | PurchaseOrder | None:

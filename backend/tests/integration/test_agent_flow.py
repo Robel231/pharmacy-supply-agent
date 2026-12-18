@@ -165,7 +165,7 @@ def test_morning_plan_to_replan(app_engine: Engine, flow_tenant: uuid.UUID) -> N
             .where(Action.kind == ActionKind.COUNTER_OFFER, Action.status == ActionStatus.EXECUTED)
         )
         assert n_counters and n_counters >= 1
-        assert s.scalar(select(func.max(Quote.round))) >= 2
+        assert (s.scalar(select(func.max(Quote.round))) or 0) >= 2
         # The injection email arrived, was parsed as a plain quote, and flagged.
         nile = s.scalar(select(Supplier).where(Supplier.persona == SupplierPersona.INJECTION))
         assert nile is not None
@@ -227,8 +227,9 @@ def test_morning_plan_to_replan(app_engine: Engine, flow_tenant: uuid.UUID) -> N
     with step(app_engine, tid, at + timedelta(minutes=5), llm) as ctx:
         s = ctx.session
         inbox.sweep_inbox(ctx)
-        po = s.get(PurchaseOrder, sheger_po_id)
-        assert po is not None and po.status == POStatus.PARTLY_CONFIRMED
+        got = s.get(PurchaseOrder, sheger_po_id)
+        assert got is not None and got.status == POStatus.PARTLY_CONFIRMED
+        po = got
         lines = list(s.scalars(select(POLine).where(POLine.po_id == po.id)))
         ordered = sum(ln.packs * ln.pack_size for ln in lines)
         confirmed = sum(ln.qty_confirmed or 0 for ln in lines)
@@ -297,18 +298,18 @@ def test_silent_supplier_gets_follow_ups_then_replanned(
         with step(app_engine, flow_tenant, t + timedelta(hours=25 * n), llm) as ctx:
             out = orders.sweep_timeouts(ctx)
             assert any(f"follow-up {n} proposed" in x for x in out if x.startswith("PO-"))
-            po = ctx.session.get(PurchaseOrder, po_id)
-            assert po is not None and po.follow_up_count == n  # auto at level 1: sent
+            cur = ctx.session.get(PurchaseOrder, po_id)
+            assert cur is not None and cur.follow_up_count == n  # auto at level 1: sent
             mails = ctx.session.scalar(
                 select(func.count()).select_from(MailboxMessage).where(
-                    MailboxMessage.thread_id == po.thread_id)
+                    MailboxMessage.thread_id == cur.thread_id)
             )  # fmt: skip
             assert mails == 1 + n
     # After the second follow-up goes unanswered too: cancelled and re-planned.
     with step(app_engine, flow_tenant, t + timedelta(hours=80), llm) as ctx:
         orders.sweep_timeouts(ctx)
-        po = ctx.session.get(PurchaseOrder, po_id)
-        assert po is not None and po.status == POStatus.CANCELLED
+        cur = ctx.session.get(PurchaseOrder, po_id)
+        assert cur is not None and cur.status == POStatus.CANCELLED
         events = [e.event_type for e in ctx.session.scalars(
             select(POEvent).where(POEvent.po_id == po_id).order_by(POEvent.id))]  # fmt: skip
         assert events.count("follow_up") == 2 and events[-1] == "no_reply_timeout"
