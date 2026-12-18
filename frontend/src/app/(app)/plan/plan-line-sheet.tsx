@@ -8,15 +8,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { api, unwrap } from "@/lib/api/client";
 import type { PlanLine } from "@/lib/api/types";
 import { formatETB, formatNumber } from "@/lib/format";
+import { BINDING_LABEL, plainWords } from "@/lib/status";
 
-const BINDING: Record<string, string> = {
-  budget: "Weekly budget",
-  moq: "Supplier minimum order quantity",
-  min_order_value: "Supplier minimum order value",
-  pack_size: "Pack size rounding",
-  shelf_life: "Shelf-life cap",
-  price_break: "Price break",
-};
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
@@ -78,7 +71,7 @@ export function PlanLineSheet({ line, planId, onClose }: { line: PlanLine | null
                   <p className="text-xs font-medium text-muted-foreground">Constraints that bound this line</p>
                   <div className="flex flex-wrap gap-1.5">
                     {line.why.binding.map((b) => (
-                      <StatusBadge key={b} tone="warning" label={BINDING[b] ?? b.replace(/_/g, " ")} />
+                      <StatusBadge key={b} tone="warning" label={plainWords(BINDING_LABEL, b)} />
                     ))}
                   </div>
                 </div>

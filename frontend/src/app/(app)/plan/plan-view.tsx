@@ -18,9 +18,18 @@ import type { DeferredLine, PlanLine, PlanRunOut, PlanTransfer } from "@/lib/api
 import { useSession } from "@/lib/auth/session";
 import { useBranch } from "@/lib/branch";
 import { formatETB, formatNumber } from "@/lib/format";
+import { BINDING_LABEL, DEFERRED_REASON, TRANSFER_KIND, plainWords } from "@/lib/status";
 import { PlanLineSheet } from "./plan-line-sheet";
 
 const lineKey = (l: PlanLine) => `${l.product_id}-${l.branch_id}-${l.supplier_id}`;
+
+const nowrap = "block whitespace-nowrap";
+
+function whyText(l: PlanLine): string {
+  return l.why.binding.length
+    ? l.why.binding.map((b) => plainWords(BINDING_LABEL, b)).join("; ")
+    : `Covers a need of ${formatNumber(l.why.need_units)} units`;
+}
 
 const LINE_COLUMNS: Column<PlanLine>[] = [
   {
@@ -29,25 +38,37 @@ const LINE_COLUMNS: Column<PlanLine>[] = [
     primary: true,
     sortValue: (l) => l.product,
     cell: (l) => (
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span className="truncate font-medium">{l.product}</span>
+      <span className="flex max-w-[34ch] min-w-0 items-center gap-1.5">
+        <span className="truncate font-medium" title={l.product}>
+          {l.product}
+        </span>
         {l.is_controlled && <StatusBadge tone="serious" label="Controlled" />}
       </span>
     ),
   },
-  { id: "branch", header: "Branch", sortValue: (l) => l.branch, cell: (l) => l.branch },
-  { id: "supplier", header: "Supplier", sortValue: (l) => l.supplier, cell: (l) => l.supplier },
-  { id: "class", header: "Class", sortValue: (l) => `${l.abc ?? "Z"}${l.xyz ?? "Z"}`, cell: (l) => (l.abc ? `${l.abc}${l.xyz ?? ""}` : "—"), hideOnMobile: true },
-  { id: "packs", header: "Packs", align: "right", sortValue: (l) => l.packs, cell: (l) => `${l.packs} × ${l.pack_size}` },
-  { id: "cost", header: "Cost", align: "right", sortValue: (l) => l.cost, cell: (l) => formatETB(l.cost) },
-  { id: "protected", header: "Protects", align: "right", sortValue: (l) => l.protected_sales, cell: (l) => formatETB(l.protected_sales) },
+  { id: "branch", header: "Branch", width: "w-28", sortValue: (l) => l.branch, cell: (l) => <span className={nowrap}>{l.branch}</span> },
+  {
+    id: "supplier",
+    header: "Supplier",
+    width: "w-44",
+    sortValue: (l) => l.supplier,
+    cell: (l) => (
+      <span className="block max-w-44 truncate whitespace-nowrap" title={l.supplier}>
+        {l.supplier}
+      </span>
+    ),
+  },
+  { id: "class", header: "Class", width: "w-16", sortValue: (l) => `${l.abc ?? "Z"}${l.xyz ?? "Z"}`, cell: (l) => (l.abc ? `${l.abc}${l.xyz ?? ""}` : "—"), hideOnMobile: true },
+  { id: "packs", header: "Packs", align: "right", width: "w-24", sortValue: (l) => l.packs, cell: (l) => <span className={nowrap}>{`${l.packs} × ${l.pack_size}`}</span> },
+  { id: "cost", header: "Cost", align: "right", width: "w-32", sortValue: (l) => l.cost, cell: (l) => <span className={nowrap}>{formatETB(l.cost)}</span> },
+  { id: "protected", header: "Protects", align: "right", width: "w-32", sortValue: (l) => l.protected_sales, cell: (l) => <span className={nowrap}>{formatETB(l.protected_sales)}</span> },
   {
     id: "why",
     header: "Why",
     hideOnMobile: true,
     cell: (l) => (
-      <span className="block max-w-56 truncate text-xs text-muted-foreground">
-        {l.why.binding.length ? `Bound by ${l.why.binding.join(", ").replace(/_/g, " ")}` : `Need ${formatNumber(l.why.need_units)} units`}
+      <span className="block max-w-64 truncate text-xs text-muted-foreground" title={whyText(l)}>
+        {whyText(l)}
       </span>
     ),
   },
@@ -57,7 +78,7 @@ const TRANSFER_COLUMNS: Column<PlanTransfer>[] = [
   { id: "product", header: "Product", primary: true, sortValue: (t) => t.product, cell: (t) => <span className="font-medium">{t.product}</span> },
   { id: "route", header: "Route", sortValue: (t) => `${t.from_branch}${t.to_branch}`, cell: (t) => `${t.from_branch} → ${t.to_branch}` },
   { id: "units", header: "Units", align: "right", sortValue: (t) => t.units, cell: (t) => formatNumber(t.units) },
-  { id: "kind", header: "Reason", sortValue: (t) => t.kind, cell: (t) => (t.kind === "expiry_rescue" ? <StatusBadge tone="warning" label="Expiry rescue" /> : t.kind.replace(/_/g, " ")) },
+  { id: "kind", header: "Reason", sortValue: (t) => t.kind, cell: (t) => (t.kind === "expiry_rescue" ? <StatusBadge tone="warning" label="Expiry rescue" /> : plainWords(TRANSFER_KIND, t.kind)) },
   { id: "protected", header: "Protects", align: "right", sortValue: (t) => t.protected_sales, cell: (t) => formatETB(t.protected_sales) },
 ];
 
@@ -66,7 +87,7 @@ const DEFERRED_COLUMNS: Column<DeferredLine>[] = [
   { id: "branch", header: "Branch", sortValue: (d) => d.branch, cell: (d) => d.branch },
   { id: "need", header: "Need", align: "right", sortValue: (d) => d.need_units, cell: (d) => `${formatNumber(d.need_units)} units` },
   { id: "cost", header: "First order", align: "right", sortValue: (d) => d.cost_of_first_order, cell: (d) => formatETB(d.cost_of_first_order) },
-  { id: "reason", header: "Why not funded", hideOnMobile: true, cell: (d) => <span className="text-xs text-muted-foreground">{d.reason}</span> },
+  { id: "reason", header: "Why not funded", hideOnMobile: true, cell: (d) => <span className="text-xs text-muted-foreground">{plainWords(DEFERRED_REASON, d.reason)}</span> },
 ];
 
 function WhatIf({ plan }: { plan: PlanRunOut }) {

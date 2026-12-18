@@ -142,6 +142,42 @@ export const STOCK_RISK = {
 export type StockRisk = keyof typeof STOCK_RISK;
 
 /** Expiry urgency from days left; thresholds follow the 30/60/90-day review buckets. */
+/** What held a plan line back (the solver's binding constraints), in plain words. */
+export const BINDING_LABEL: Record<string, string> = {
+  budget: "Held by the weekly budget",
+  moq: "Held by the minimum order quantity",
+  min_order_value: "Held by the supplier's minimum order value",
+  price_break: "Sized to reach a price break",
+  pack_size: "Rounded to whole packs",
+  shelf_life_cap: "Capped so it sells before expiry",
+};
+
+/** Why a need was left unfunded (the optimiser's deferred reasons), in plain words. */
+export const DEFERRED_REASON: Record<string, string> = {
+  budget: "Not enough budget left",
+  not_worth_it: "Not worth it at this budget",
+  covered_elsewhere: "Covered by a transfer",
+  moq_exceeds_need: "Minimum order is far above the need",
+  min_order_value_or_budget: "Below the supplier's minimum order, or over budget",
+  min_order_value: "Below the supplier's minimum order value",
+  shelf_life_cap: "Would expire before it sells",
+  no_offer: "No supplier offers it",
+  no_need: "Stock already covers the need",
+  no_margin: "Sells at no margin",
+};
+
+/** Why stock moves between branches. */
+export const TRANSFER_KIND: Record<string, string> = {
+  excess: "Surplus at the source",
+  expiry_rescue: "Expiry rescue",
+  balance: "Balancing stock",
+};
+
+/** A code from the backend in plain words: the mapped label, or the code made readable. */
+export function plainWords(map: Record<string, string>, code: string): string {
+  return map[code] ?? code.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+}
+
 export function expiryMeta(daysLeft: number): StatusMeta {
   if (daysLeft < 0) return { label: "Expired", tone: "critical" };
   if (daysLeft <= 30) return { label: `${daysLeft} d left`, tone: "critical" };
