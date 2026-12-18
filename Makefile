@@ -4,9 +4,9 @@ UV := uv run
 
 SEED ?= 42
 DATE ?=
-BUDGET ?= 150000
+BUDGET ?=
 
-.PHONY: help install db dbsetup migrate reset-db seed check lint format typecheck test plan api
+.PHONY: help install db dbsetup migrate reset-db seed check lint format typecheck test plan api worker scheduler simulator evals evals-live
 
 help:
 	@echo "make db         start local Postgres (docker compose, port 5544)"
@@ -14,8 +14,12 @@ help:
 	@echo "make reset-db   drop every table in the dev database and migrate again"
 	@echo "make seed       load the deterministic demo data (SEED=$(SEED))"
 	@echo "make check      ruff + mypy + pytest"
-	@echo "make plan       print the buying plan (DATE=YYYY-MM-DD BUDGET=birr)"
+	@echo "make plan       print the buying plan (DATE=YYYY-MM-DD BUDGET=birr, default: the tenant budget)"
 	@echo "make api        run the API on :8077"
+	@echo "make worker     run the job worker"
+	@echo "make scheduler  run the worker with the local scheduler (morning plan, hourly sweep, nightly)"
+	@echo "make simulator  run the supplier simulator against LocalMailbox"
+	@echo "make evals      run the model evals on recorded answers (make evals-live: on Gemini)"
 
 install:
 	$(BACKEND) uv sync
@@ -50,7 +54,22 @@ test:
 check: lint typecheck test
 
 plan:
-	$(BACKEND) $(UV) python -m app.cli plan $(if $(DATE),--date $(DATE)) --budget $(BUDGET)
+	$(BACKEND) $(UV) python -m app.cli plan $(if $(DATE),--date $(DATE)) $(if $(BUDGET),--budget $(BUDGET))
 
 api:
 	$(BACKEND) $(UV) uvicorn app.main:app --reload --port 8077
+
+worker:
+	$(BACKEND) $(UV) python -m app.worker
+
+scheduler:
+	$(BACKEND) $(UV) python -m app.worker --schedule
+
+simulator:
+	$(BACKEND) $(UV) python -m app.simulator --interval 10 --delay 20
+
+evals:
+	$(BACKEND) $(UV) python -m evals.run
+
+evals-live:
+	$(BACKEND) $(UV) python -m evals.run --live

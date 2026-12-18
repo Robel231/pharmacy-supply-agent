@@ -104,6 +104,11 @@ class SeriesInput:
     group: str | None = None  # weekday-profile pooling group (e.g. the branch)
 
 
+# Lowest weekday or event factor: a day can be quiet, but a factor of 0 would make
+# the series undefined on it (the fit divides demand by the factors).
+MIN_FACTOR = 0.05
+
+
 @dataclass(frozen=True)
 class Priors:
     """Pooled factors that each series' estimates shrink toward (instead of 1)."""
@@ -284,11 +289,13 @@ def forecast_many(
             for k, (num, den) in evs.items():
                 ev_num[k] = ev_num.get(k, 0.0) + num
                 ev_den[k] = ev_den.get(k, 0.0) + den
-        events = {k: ev_num[k] / ev_den[k] for k in ev_num if ev_den[k] > 0}
+        # Floors keep a factor estimated from few series (a re-plan pools one product)
+        # from reaching 0, which the fit divides by.
+        events = {k: max(MIN_FACTOR, ev_num[k] / ev_den[k]) for k in ev_num if ev_den[k] > 0}
         for g, wd_n in wd_num.items():
             wd_d = wd_den[g]
             prof = np.divide(wd_n, wd_d, out=np.ones(7), where=wd_d > 0)
-            prof = prof / prof.mean()
+            prof = np.maximum(prof / prof.mean(), MIN_FACTOR)
             priors_by_group[g] = Priors(tuple(float(x) for x in prof), events)
         priors_by_group.setdefault(None, Priors((1.0,) * 7, events))
     return {
@@ -349,13 +356,13 @@ def _fit(
     keys = sorted({k for ev in events for k in ev})
     has_event = np.array([bool(ev) for ev in events], dtype=np.bool_)
     key_masks = {k: np.array([k in ev for ev in events], dtype=np.bool_) & valid for k in keys}
-    wd_prior = np.asarray(priors.weekday, dtype=np.float64)
+    wd_prior = np.maximum(np.asarray(priors.weekday, dtype=np.float64), MIN_FACTOR)
     weekday = wd_prior.copy()
     mult = {k: float(priors.events.get(k, 1.0)) for k in keys}
 
     for rnd in range(cfg.rounds):
         ev_factor = _event_factor(events, mult)
-        adj = y / (weekday[dow] * ev_factor)
+        adj = y / np.maximum(weekday[dow] * ev_factor, MIN_FACTOR)
         # In the first round the event factors are still 1, so event days would bias the
         # baseline; afterwards the adjusted series has them divided out.
         base_mask = valid & ~has_event if rnd == 0 else valid
