@@ -104,7 +104,8 @@ def load(
     slug: str = "selam",
     name: str = "Selam Pharmacy",
     engine: Engine | None = None,
-    weekly_budget_etb: int = 150_000,
+    weekly_budget_etb: int = 60_000,
+    autonomy_level: int = 1,
     password_hash_cache: dict[str, str] | None = None,
 ) -> tuple[uuid.UUID, dict[str, int]]:
     """Replace the tenant `slug` with `data`. Returns the tenant id and row counts."""
@@ -122,7 +123,12 @@ def load(
         s.execute(delete(Tenant).where(Tenant.id == tid))
         s.execute(insert(Tenant).values(id=tid, name=name, slug=slug))
         s.execute(
-            insert(TenantSettings).values(tenant_id=tid, weekly_budget=weekly_budget_etb * 100)
+            insert(TenantSettings).values(
+                tenant_id=tid,
+                weekly_budget=weekly_budget_etb * 100,
+                autonomy_level=autonomy_level,
+                mail_from=f"procurement@{slug}.example",
+            )
         )
 
         branch_ids = _insert_returning(

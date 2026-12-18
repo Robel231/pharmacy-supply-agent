@@ -7,6 +7,7 @@ clone works without a `.env`. Production sets every value explicitly.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -34,10 +35,44 @@ class Settings(BaseSettings):
     demo_owner_password: str = "selam-owner-demo"
     demo_staff_password: str = "selam-staff-demo"
 
-    # Model configuration (used from Phase 2 on).
+    # --- Model ---------------------------------------------------------------------
+    # LLM_PROVIDER: "auto" uses Gemini when GEMINI_API_KEY is set and FakeLLM otherwise;
+    # "fake" forces the recorded/scripted FakeLLM; "gemini" requires a key.
+    llm_provider: Literal["auto", "gemini", "fake"] = "auto"
     gemini_api_key: str = ""
     gemini_model_agent: str = "gemini-3.8-flash"
     gemini_model_fast: str = "gemini-3.1-flash-lite"
+    # Requests per minute per model tier (token bucket), and retry policy.
+    llm_rpm_agent: int = 10
+    llm_rpm_fast: int = 15
+    llm_max_retries: int = 4
+    llm_timeout_s: float = 60.0
+    # Estimated USD per million tokens (input, output) for the cost column; the free
+    # tier costs nothing, the estimate shows what the same traffic would cost on paid.
+    llm_price_agent_in: float = 0.30
+    llm_price_agent_out: float = 2.50
+    llm_price_fast_in: float = 0.10
+    llm_price_fast_out: float = 0.40
+
+    # --- Mail -----------------------------------------------------------------------
+    # "local" is the DB-backed LocalMailbox; "gmail" uses the Gmail API with an OAuth
+    # refresh token for GMAIL_ADDRESS.
+    mail_provider: Literal["local", "gmail"] = "local"
+    gmail_client_id: str = ""
+    gmail_client_secret: str = ""
+    gmail_refresh_token: str = ""
+    gmail_address: str = ""
+    # The supplier simulator's own mailbox when it runs against Gmail (supplier
+    # addresses are plus-aliases of it, e.g. suppliers+birhan@gmail.com).
+    simulator_gmail_refresh_token: str = ""
+    simulator_gmail_address: str = ""
+
+    # --- Web, jobs ------------------------------------------------------------------
+    session_secret: str = "dev-only-session-secret-change-me"
+    session_max_age_s: int = 7 * 24 * 3600
+    session_cookie_secure: bool = False
+    job_secret: str = "dev-only-job-secret"
+    cors_origins: str = "http://localhost:3077"
 
     timezone: str = "Africa/Addis_Ababa"
 

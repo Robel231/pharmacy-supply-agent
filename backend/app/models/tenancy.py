@@ -62,13 +62,15 @@ class TenantSettings(Base, TimestampMixin):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
     )
-    weekly_budget: Mapped[int] = mapped_column(BigInteger, default=150_000_00)
+    weekly_budget: Mapped[int] = mapped_column(BigInteger, default=60_000_00)
     service_levels: Mapped[dict[str, Any]] = mapped_column(
         default=lambda: dict(DEFAULT_SERVICE_LEVELS)
     )
     autonomy_level: Mapped[int] = mapped_column(Integer, default=0)
     auto_order_value_limit: Mapped[int] = mapped_column(BigInteger, default=20_000_00)
-    rfq_value_limit: Mapped[int] = mapped_column(BigInteger, default=15_000_00)
+    # A product whose planned buy (all branches together) is worth at least this goes
+    # out for quotes instead of straight to the price-list supplier.
+    rfq_value_limit: Mapped[int] = mapped_column(BigInteger, default=5_000_00)
     price_rise_approval_pct: Mapped[float] = mapped_column(Float, default=5.0)
     counter_offer_threshold_pct: Mapped[float] = mapped_column(Float, default=5.0)
     counter_offer_max_rounds: Mapped[int] = mapped_column(Integer, default=2)
@@ -80,4 +82,16 @@ class TenantSettings(Base, TimestampMixin):
     transfer_handling_cost: Mapped[int] = mapped_column(BigInteger, default=50)  # per unit
     transfer_fixed_cost: Mapped[int] = mapped_column(BigInteger, default=40_00)  # per line
     min_shelf_life_accept_days: Mapped[int] = mapped_column(Integer, default=180)
+    # Transfer orders (one per route): drop lines protecting less than this (santim)
+    # unless they rescue expiring stock, and keep at most this many lines per route.
+    transfer_min_protected: Mapped[int] = mapped_column(BigInteger, default=150_00)
+    transfer_max_lines_per_route: Mapped[int] = mapped_column(Integer, default=25)
+    # Sourcing and order timeouts.
+    price_stale_days: Mapped[int] = mapped_column(Integer, default=45)
+    rfq_response_hours: Mapped[int] = mapped_column(Integer, default=24)
+    follow_up_after_hours: Mapped[int] = mapped_column(Integer, default=24)
+    max_follow_ups: Mapped[int] = mapped_column(Integer, default=2)
+    late_grace_days: Mapped[int] = mapped_column(Integer, default=1)
+    # The address the agent sends from and suppliers reply to.
+    mail_from: Mapped[str] = mapped_column(String(254), default="")
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())

@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Date, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Date,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, TenantMixin, TimestampMixin, fk, str_enum
@@ -137,6 +149,51 @@ class LLMCall(Base, IdMixin, TenantMixin, TimestampMixin):
     cost_usd_micros: Mapped[int] = mapped_column(BigInteger, default=0)
     cached: Mapped[bool] = mapped_column(default=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What the call was for, e.g. "action:12" or "rfq:3", so cost adds up per action.
+    ref: Mapped[str] = mapped_column(String(64), default="", index=True)
+
+
+class LLMCache(Base, IdMixin, TenantMixin, TimestampMixin):
+    """Model responses keyed by the hash of the whole request (model, system prompt,
+    contents, schema, tools). A repeated request is answered from here at no cost."""
+
+    __tablename__ = "llm_cache"
+    __table_args__ = (UniqueConstraint("tenant_id", "prompt_hash"),)
+
+    prompt_hash: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(64))
+    purpose: Mapped[str] = mapped_column(String(64))
+    response: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class SyncState(Base, TimestampMixin):
+    """Small per-tenant cursors and markers, e.g. the last mailbox message processed."""
+
+    __tablename__ = "sync_state"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
+    )
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class ChatMessage(Base, IdMixin, TenantMixin, TimestampMixin):
+    """One turn of a chat with the agent, with the tool calls it made to answer."""
+
+    __tablename__ = "chat_messages"
+    __table_args__ = (Index("ix_chat_messages_conversation", "tenant_id", "conversation_id"),)
+
+    conversation_id: Mapped[str] = mapped_column(String(64))
+    user_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    role: Mapped[str] = mapped_column(String(16))  # user | assistant
+    content: Mapped[str] = mapped_column(Text)
+    tool_calls: Mapped[list[Any]] = mapped_column(default=list)
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class MailboxMessage(Base, IdMixin, TenantMixin, TimestampMixin):
@@ -155,3 +212,7 @@ class MailboxMessage(Base, IdMixin, TenantMixin, TimestampMixin):
     thread_id: Mapped[str] = mapped_column(String(255), index=True)
     in_reply_to: Mapped[str | None] = mapped_column(String(255), nullable=True)
     read_at: Mapped[datetime | None]
+    # What the message is about once threaded, e.g. "rfq:5" or "po:12".
+    ref: Mapped[str] = mapped_column(String(64), default="", index=True)
+    # How the inbox parser read it (kind and fields), for the order and RFQ timelines.
+    parsed: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

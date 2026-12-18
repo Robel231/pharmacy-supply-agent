@@ -59,8 +59,15 @@ class TimestampMixin:
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), nullable=False)
 
 
-def fk(target: str, *, nullable: bool = False, index: bool = True) -> Mapped[Any]:
-    """Foreign key to another tenant-owned table; deleted with its parent."""
+def fk(
+    target: str, *, nullable: bool = False, index: bool = True, ondelete: str = "CASCADE"
+) -> Mapped[Any]:
+    """Foreign key to another tenant-owned table; deleted with its parent by default."""
     return mapped_column(
-        BigInteger, ForeignKey(target, ondelete="CASCADE"), nullable=nullable, index=index
+        BigInteger, ForeignKey(target, ondelete=ondelete), nullable=nullable, index=index
     )
+
+
+def ref_fk(target: str) -> Mapped[Any]:
+    """Optional link to another row that survives the row it points to (SET NULL)."""
+    return fk(target, nullable=True, ondelete="SET NULL")

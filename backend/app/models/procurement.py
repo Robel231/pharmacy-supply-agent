@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import BigInteger, Date, Float, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, IdMixin, TenantMixin, TimestampMixin, fk, str_enum
+from app.models.base import Base, IdMixin, TenantMixin, TimestampMixin, fk, ref_fk, str_enum
 from app.models.enums import POStatus, QuoteStatus, RFQStatus, SupplierPersona, TransferStatus
 
 
@@ -85,9 +85,21 @@ class PurchaseOrder(Base, IdMixin, TenantMixin, TimestampMixin):
     thread_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     follow_up_count: Mapped[int] = mapped_column(Integer, default=0)
     notes: Mapped[str] = mapped_column(Text, default="")
+    # Where the order came from: plan (price list), award (after quotes), replan
+    # (missing lines of a short or late order), manual.
+    origin: Mapped[str] = mapped_column(String(16), default="plan")
+    plan_run_id: Mapped[int | None] = ref_fk("plan_runs.id")
+    parent_po_id: Mapped[int | None] = ref_fk("purchase_orders.id")
+    approved_at: Mapped[datetime | None]
+    confirmed_at: Mapped[datetime | None]
+    # Last message to or from the supplier about this order (drives follow-ups).
+    last_contact_at: Mapped[datetime | None]
 
 
 class POLine(Base, IdMixin, TenantMixin):
+    """`packs` and `qty_*` are in supplier packs and product units respectively:
+    `qty_confirmed` and `qty_received` count units, so a partial pack is visible."""
+
     __tablename__ = "po_lines"
 
     po_id: Mapped[int] = fk("purchase_orders.id")
@@ -97,6 +109,10 @@ class POLine(Base, IdMixin, TenantMixin):
     price_per_pack: Mapped[int] = mapped_column(BigInteger)
     qty_confirmed: Mapped[int | None] = mapped_column(Integer, nullable=True)
     qty_received: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quote_id: Mapped[int | None] = ref_fk("quotes.id")
+    protected_sales: Mapped[int] = mapped_column(BigInteger, default=0)
+    protected_margin: Mapped[int] = mapped_column(BigInteger, default=0)
+    replanned: Mapped[bool] = mapped_column(default=False)
 
 
 class POEvent(Base, IdMixin, TenantMixin, TimestampMixin):
@@ -125,14 +141,27 @@ class RFQ(Base, IdMixin, TenantMixin, TimestampMixin):
     sent_at: Mapped[datetime | None]
     due_at: Mapped[datetime | None]
     thread_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # One sourcing event asks several suppliers for the same lines: they share this.
+    sourcing_ref: Mapped[str] = mapped_column(String(32), default="", index=True)
+    plan_run_id: Mapped[int | None] = ref_fk("plan_runs.id")
+    last_contact_at: Mapped[datetime | None]
+    follow_up_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class RFQLine(Base, IdMixin, TenantMixin):
+    """`qty_packs` is in this supplier's packs. `branch_units` is the plan's need per
+    branch in product units (`{"<branch_id>": units}`), used to split the award into
+    one order per branch. `reference_unit_price` is the best recent price per unit
+    (santim) the counter-offer threshold is measured against."""
+
     __tablename__ = "rfq_lines"
 
     rfq_id: Mapped[int] = fk("rfqs.id")
     product_id: Mapped[int] = fk("products.id")
     qty_packs: Mapped[int] = mapped_column(Integer)
+    pack_size: Mapped[int] = mapped_column(Integer, default=1)
+    branch_units: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    reference_unit_price: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
 class Quote(Base, IdMixin, TenantMixin, TimestampMixin):
@@ -153,9 +182,37 @@ class Quote(Base, IdMixin, TenantMixin, TimestampMixin):
     notes: Mapped[str] = mapped_column(Text, default="")
 
 
+class TransferOrder(Base, IdMixin, TenantMixin, TimestampMixin):
+    """All transfer lines on one route (from one branch to another) from one plan: the
+    unit branch staff pack, approve and confirm on arrival."""
+
+    __tablename__ = "transfer_orders"
+    __table_args__ = (UniqueConstraint("tenant_id", "reference"),)
+
+    reference: Mapped[str] = mapped_column(String(32))
+    plan_run_id: Mapped[int | None] = ref_fk("plan_runs.id")
+    from_branch_id: Mapped[int] = fk("branches.id")
+    to_branch_id: Mapped[int] = fk("branches.id")
+    status: Mapped[TransferStatus] = mapped_column(
+        str_enum(TransferStatus), default=TransferStatus.PROPOSED
+    )
+    lines: Mapped[int] = mapped_column(Integer, default=0)
+    units: Mapped[int] = mapped_column(Integer, default=0)
+    value: Mapped[int] = mapped_column(BigInteger, default=0)  # stock moved, at cost
+    protected_sales: Mapped[int] = mapped_column(BigInteger, default=0)
+    protected_margin: Mapped[int] = mapped_column(BigInteger, default=0)
+    dropped_lines: Mapped[int] = mapped_column(Integer, default=0)
+    dispatched_at: Mapped[datetime | None]
+    received_at: Mapped[datetime | None]
+    received_by: Mapped[int | None] = ref_fk("users.id")
+
+
 class Transfer(Base, IdMixin, TenantMixin, TimestampMixin):
     __tablename__ = "transfers"
 
+    transfer_order_id: Mapped[int | None] = fk("transfer_orders.id", nullable=True)
+    protected_sales: Mapped[int] = mapped_column(BigInteger, default=0)
+    protected_margin: Mapped[int] = mapped_column(BigInteger, default=0)
     product_id: Mapped[int] = fk("products.id")
     from_branch_id: Mapped[int] = fk("branches.id")
     to_branch_id: Mapped[int] = fk("branches.id")

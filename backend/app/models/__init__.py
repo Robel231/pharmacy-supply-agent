@@ -6,12 +6,16 @@ from app.models.operations import (
     Action,
     Approval,
     AuditLog,
+    ChatMessage,
     Job,
+    LLMCache,
     LLMCall,
     MailboxMessage,
     Recall,
     RecallMatch,
+    SyncState,
 )
+from app.models.planning import PlanRun
 from app.models.procurement import (
     RFQ,
     POEvent,
@@ -23,6 +27,7 @@ from app.models.procurement import (
     SupplierDelivery,
     SupplierProduct,
     Transfer,
+    TransferOrder,
 )
 from app.models.tenancy import Branch, Tenant, TenantSettings, User
 
@@ -35,11 +40,14 @@ __all__ = [
     "Batch",
     "Branch",
     "CalendarEvent",
+    "ChatMessage",
     "Job",
+    "LLMCache",
     "LLMCall",
     "MailboxMessage",
     "POEvent",
     "POLine",
+    "PlanRun",
     "Product",
     "ProductAlias",
     "PurchaseOrder",
@@ -51,9 +59,11 @@ __all__ = [
     "Supplier",
     "SupplierDelivery",
     "SupplierProduct",
+    "SyncState",
     "Tenant",
     "TenantSettings",
     "Transfer",
+    "TransferOrder",
     "User",
     "WeatherDaily",
 ]
