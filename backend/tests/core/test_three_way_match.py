@@ -46,7 +46,7 @@ def line(no: int, text: str, qty: int, price_etb: float, **kw: object) -> Invoic
 def run(
     lines: list[InvoiceLine], order: list[OrderLine] | None = None, **kw: object
 ) -> MatchResult:
-    s = MatchSettings(**{**SETTINGS.__dict__, **kw})  # type: ignore[arg-type]
+    s = MatchSettings(**{**SETTINGS.__dict__, **kw})
     return three_way_match(lines, order if order is not None else [AMOX, PCM, MET], CATALOG, s)
 
 

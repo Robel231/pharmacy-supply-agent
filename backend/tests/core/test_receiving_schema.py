@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -14,7 +15,7 @@ from app.core.receiving_schema import (
     to_santim,
 )
 
-SAMPLE = {
+SAMPLE: dict[str, Any] = {
     "supplier_name": "Entoto Drug Supplies",
     "invoice_number": "ED-2026-0412",
     "invoice_date": "2026-12-18",
@@ -60,7 +61,7 @@ def test_totals_that_do_not_add_up_are_reported() -> None:
 def test_schema_rejects_extra_fields_and_negative_quantities() -> None:
     with pytest.raises(ValidationError):
         ExtractedInvoice.model_validate({**SAMPLE, "approve": True})
-    bad_line = {**SAMPLE["lines"][0], "qty": -1}  # type: ignore[dict-item]
+    bad_line = {**SAMPLE["lines"][0], "qty": -1}
     with pytest.raises(ValidationError):
         ExtractedInvoice.model_validate({**SAMPLE, "lines": [bad_line]})
 
