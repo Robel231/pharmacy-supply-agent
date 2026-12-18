@@ -115,8 +115,8 @@ export const QUOTE_STATUS = {
 export type QuoteStatus = keyof typeof QUOTE_STATUS;
 
 export const RECALL_MATCH_STATUS = {
-  open: { label: "Open", tone: "critical" },
-  quarantined: { label: "Quarantined", tone: "serious" },
+  open: { label: "Needs review", tone: "warning" },
+  quarantined: { label: "Quarantined", tone: "critical" },
   dismissed: { label: "Dismissed", tone: "neutral" },
   resolved: { label: "Resolved", tone: "success" },
 } as const satisfies Vocabulary<string>;

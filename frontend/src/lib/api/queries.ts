@@ -158,8 +158,13 @@ export function useRecalls() {
   });
 }
 
-export function useRecallHits() {
-  return useQuery({ queryKey: ["recalls", "hits"] as const, queryFn: () => unwrap(api.GET("/api/v1/recalls/hits")) });
+/** Matched batches per branch, for one recall or (without an id) all of them. */
+export function useRecallHits(recallId?: number) {
+  return useQuery({
+    queryKey: ["recalls", "hits", recallId ?? "all"] as const,
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/recalls/hits", { params: { query: recallId != null ? { recall_id: recallId } : {} } })),
+  });
 }
 
 export function useExpiryRisk(horizonDays = 365) {
