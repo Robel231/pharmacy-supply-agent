@@ -33,6 +33,33 @@ def similarity(a: str, b: str) -> float:
     return ratio
 
 
+def _words(text: str) -> list[str]:
+    return [w for w in normalise(text).split() if len(w) >= 3 or w[0].isdigit()]
+
+
+def mention_score(sentence: str, name: str) -> float:
+    """How clearly `sentence` (a question) mentions the product `name`, 0 to 1: each of
+    the name's words (strengths included) counts 1 when the sentence has it exactly
+    and 0.7 when only a close spelling (difflib ratio >= 0.85, e.g. a plural); the
+    score is the average, and 0 unless the first word, the drug itself, is there.
+    So "amoxicillin 500 mg" prefers Amoxicillin 500 mg over Ampicillin 500 mg."""
+    words = _words(name)
+    have = _words(sentence)
+    if not words or not have:
+        return 0.0
+
+    def found(w: str) -> float:
+        if w in have:
+            return 1.0
+        if w[0].isdigit():
+            return 0.0
+        return 0.7 if difflib.get_close_matches(w, have, n=1, cutoff=0.85) else 0.0
+
+    if not found(words[0]):
+        return 0.0
+    return sum(found(w) for w in words) / len(words)
+
+
 def match_names(
     texts: Sequence[str], candidates: Sequence[tuple[int, Sequence[str]]], threshold: float = 0.6
 ) -> dict[int, int]:
