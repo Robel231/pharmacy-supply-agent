@@ -57,6 +57,7 @@ The following pages run against `/api/v1`:
 - suppliers;
 - chat;
 - audit log;
-- settings.
+- settings;
+- receiving, expiry and recalls, and the backtest.
 
-The inventory, receiving, expiry and recalls, and backtest pages show an empty state that names the endpoint they wait for. The chat endpoint returns whole answers rather than a stream.
+The inventory page shows an empty state that names the endpoints it waits for (inventory and forecast). The chat endpoint returns whole answers rather than a stream.
