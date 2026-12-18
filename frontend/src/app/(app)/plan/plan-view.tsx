@@ -267,7 +267,7 @@ export function PlanView() {
         />
       </Panel>
 
-      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="grid gap-5 2xl:grid-cols-2">
         <Panel
           flush
           title="Transfer orders"
