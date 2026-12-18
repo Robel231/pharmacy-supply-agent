@@ -18,6 +18,7 @@ from app.models import Job
 from app.services import inbox, orders, planner, sourcing
 from app.services.context import Ctx
 from app.services.external_signals import refresh_signals
+from app.telegram import notify as telegram_notify
 
 
 def morning_plan(ctx: Ctx, job: Job) -> dict[str, Any]:
@@ -29,8 +30,10 @@ def morning_plan(ctx: Ctx, job: Job) -> dict[str, Any]:
         time_limit_s=float(opts.get("time_limit_s", 20.0)),
         curve_time_limit_s=float(opts.get("curve_time_limit_s", 4.0)),
     )
+    messaged = telegram_notify.after_morning_plan(ctx, run)  # no-op without a bot token
     return {
         "plan_run_id": run.id,
+        "telegram_messaged": messaged,
         "needs": run.needs,
         "budget": run.budget,
         "spend": run.spend,
