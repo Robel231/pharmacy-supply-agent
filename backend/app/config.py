@@ -63,6 +63,14 @@ class Settings(BaseSettings):
     gmail_refresh_token: str = ""
     gmail_address: str = ""
 
+    # --- Telegram ---------------------------------------------------------------------
+    # The bot refuses to start without a token. The username builds the link
+    # `https://t.me/<username>?start=<token>`; the webhook secret is checked against the
+    # `X-Telegram-Bot-Api-Secret-Token` header (an empty secret refuses every webhook call).
+    telegram_bot_token: str = ""
+    telegram_bot_username: str = ""
+    telegram_webhook_secret: str = ""
+
     # --- Web, jobs ------------------------------------------------------------------
     session_secret: str = "dev-only-session-secret-change-me"
     session_max_age_s: int = 7 * 24 * 3600
