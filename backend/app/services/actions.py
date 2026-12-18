@@ -48,7 +48,13 @@ class ActionHandler(Protocol):
 
 
 _HANDLERS: dict[ActionKind, ActionHandler] = {}
-_HANDLER_MODULES = ("app.services.orders", "app.services.sourcing", "app.services.transfers")
+_HANDLER_MODULES = (
+    "app.services.orders",
+    "app.services.sourcing",
+    "app.services.transfers",
+    "app.services.recalls",
+    "app.services.receiving",
+)
 
 
 def register(kind: ActionKind, handler: ActionHandler) -> None:

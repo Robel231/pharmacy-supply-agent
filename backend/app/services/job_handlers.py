@@ -5,17 +5,20 @@
 - `hourly_sweep`: read the inbox (quotes, confirmations), follow up silent suppliers
   and flag late deliveries (order state machine timeouts), award sourcing events whose
   reply deadline passed.
-- `nightly`: refresh the weather forecast and the holiday calendar. (Recall checks
-  and the backtest refresh join this job in Phase 3.)
+- `nightly`: refresh the weather forecast and the holiday calendar, and poll openFDA
+  for drug recalls reported in the last two weeks (matches quarantine at once and
+  draft a supplier return for approval).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
+from app.adapters.fda import OpenFDAClient
 from app.models import Job
-from app.services import inbox, orders, planner, sourcing
+from app.services import inbox, orders, planner, recalls, sourcing
 from app.services.context import Ctx
 from app.services.external_signals import refresh_signals
 
@@ -49,7 +52,14 @@ def hourly_sweep(ctx: Ctx, job: Job) -> dict[str, Any]:
 
 def nightly(ctx: Ctx, job: Job) -> dict[str, Any]:
     r = refresh_signals(ctx)
-    return {"weather_days": r.weather_days, "holidays_added": r.holidays_added, "errors": r.errors}
+    since = ctx.now.date() - timedelta(days=14)
+    rc = recalls.poll_recalls(ctx, OpenFDAClient(), since=since)
+    return {
+        "weather_days": r.weather_days,
+        "holidays_added": r.holidays_added,
+        "errors": r.errors + rc.errors,
+        "recalls": {k: v for k, v in rc.__dict__.items() if k != "errors"},
+    }
 
 
 HANDLERS: dict[str, Callable[[Ctx, Job], dict[str, Any]]] = {
