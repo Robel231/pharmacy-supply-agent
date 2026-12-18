@@ -1,0 +1,988 @@
+{
+ "source": "NLM RxNav REST (rxnav.nlm.nih.gov/REST)",
+ "recorded_at": "2026-12-18T10:10:45+00:00",
+ "exchanges": [
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/approximateTerm.json?maxEntries=5&term=Amoxicillin+500+mg+capsule",
+   "status": 200,
+   "body": {
+    "approximateGroup": {
+     "inputTerm": null,
+     "candidate": [
+      {
+       "rxcui": "308191",
+       "rxaui": "1400539",
+       "score": "12.592488288879395",
+       "rank": "1",
+       "name": "AMOXICILLIN 500MG CAP",
+       "source": "VANDF"
+      },
+      {
+       "rxcui": "308191",
+       "rxaui": "2835806",
+       "score": "12.592488288879395",
+       "rank": "1",
+       "name": "AMOXICILLIN 500MG CAP",
+       "source": "VANDF"
+      },
+      {
+       "rxcui": "308191",
+       "rxaui": "2835807",
+       "score": "12.592488288879395",
+       "rank": "1",
+       "name": "AMOXICILLIN 500MG CAP",
+       "source": "VANDF"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/308191/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "723",
+         "name": "amoxicillin",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/approximateTerm.json?maxEntries=5&term=Amoxicillin+%2B+Clavulanic+acid+625+mg+tablet",
+   "status": 200,
+   "body": {
+    "approximateGroup": {
+     "inputTerm": null,
+     "candidate": [
+      {
+       "rxcui": "19711",
+       "rxaui": "12353525",
+       "score": "13.728588104248047",
+       "rank": "1",
+       "name": "amoxicillin / clavulanate",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "19711",
+       "rxaui": "2626717",
+       "score": "13.728588104248047",
+       "rank": "1",
+       "name": "AMOXICILLIN/CLAVULANATE",
+       "source": "VANDF"
+      },
+      {
+       "rxcui": "19711",
+       "rxaui": "392484",
+       "score": "13.728588104248047",
+       "rank": "1",
+       "source": "MMSL"
+      },
+      {
+       "rxcui": "19711",
+       "rxaui": "392488",
+       "score": "13.728588104248047",
+       "rank": "1",
+       "source": "MMSL"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/19711/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "48203",
+         "name": "clavulanate",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        },
+        {
+         "rxcui": "723",
+         "name": "amoxicillin",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/approximateTerm.json?maxEntries=5&term=Augmentin+625",
+   "status": 200,
+   "body": {
+    "approximateGroup": {
+     "inputTerm": null,
+     "candidate": [
+      {
+       "rxcui": "151392",
+       "rxaui": "1000001",
+       "score": "11.47512435913086",
+       "rank": "1",
+       "source": "MMSL"
+      },
+      {
+       "rxcui": "151392",
+       "rxaui": "1000002",
+       "score": "11.47512435913086",
+       "rank": "1",
+       "name": "Augmentin",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "1174308",
+       "rxaui": "3830271",
+       "score": "10.965841293334961",
+       "rank": "3",
+       "name": "Augmentin Pill",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "353427",
+       "rxaui": "1552801",
+       "score": "10.530829429626465",
+       "rank": "4",
+       "source": "MMSL"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/151392/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "48203",
+         "name": "clavulanate",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        },
+        {
+         "rxcui": "723",
+         "name": "amoxicillin",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/1174308/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "48203",
+         "name": "clavulanate",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        },
+        {
+         "rxcui": "723",
+         "name": "amoxicillin",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/approximateTerm.json?maxEntries=5&term=Paracetamol+500+mg+tablet",
+   "status": 200,
+   "body": {
+    "approximateGroup": {
+     "inputTerm": null,
+     "candidate": [
+      {
+       "rxcui": "198440",
+       "rxaui": "9252556",
+       "score": "6.98033758354187",
+       "rank": "1",
+       "source": "SNOMEDCT_US"
+      },
+      {
+       "rxcui": "198440",
+       "rxaui": "9252556",
+       "score": "6.98033758354187",
+       "rank": "1",
+       "source": "SNOMEDCT_US"
+      },
+      {
+       "rxcui": "198440",
+       "rxaui": "9252556",
+       "score": "6.98033758354187",
+       "rank": "1",
+       "source": "SNOMEDCT_US"
+      },
+      {
+       "rxcui": "198440",
+       "rxaui": "9252556",
+       "score": "6.98033758354187",
+       "rank": "1",
+       "source": "SNOMEDCT_US"
+      },
+      {
+       "rxcui": "198440",
+       "rxaui": "9252556",
+       "score": "6.98033758354187",
+       "rank": "1",
+       "source": "SNOMEDCT_US"
+      },
+      {
+       "rxcui": "198440",
+       "rxaui": "9252556",
+       "score": "6.98033758354187",
+       "rank": "1",
+       "source": "SNOMEDCT_US"
+      },
+      {
+       "rxcui": "198440",
+       "rxaui": "9252556",
+       "score": "6.98033758354187",
+       "rank": "1",
+       "source": "SNOMEDCT_US"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/198440/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "161",
+         "name": "acetaminophen",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/approximateTerm.json?maxEntries=5&term=Metformin+500+mg+tablet",
+   "status": 200,
+   "body": {
+    "approximateGroup": {
+     "inputTerm": null,
+     "candidate": [
+      {
+       "rxcui": "861007",
+       "rxaui": "3809838",
+       "score": "11.333583798885346",
+       "rank": "1",
+       "source": "MMSL"
+      },
+      {
+       "rxcui": "316256",
+       "rxaui": "12268190",
+       "score": "11.291074752807617",
+       "rank": "2",
+       "name": "metformin 500 MG",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "316256",
+       "rxaui": "3723847",
+       "score": "11.291074752807617",
+       "rank": "2",
+       "name": "metFORMIN 500 MG",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "861007",
+       "rxaui": "1438751",
+       "score": "10.20532808303833",
+       "rank": "4",
+       "name": "METFORMIN HCL 500MG TAB",
+       "source": "VANDF"
+      },
+      {
+       "rxcui": "861007",
+       "rxaui": "2844486",
+       "score": "10.20532808303833",
+       "rank": "4",
+       "name": "METFORMIN HCL 500MG TAB",
+       "source": "VANDF"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/861007/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "6809",
+         "name": "metformin",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/316256/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/approximateTerm.json?maxEntries=5&term=Pantoprazole+40+mg+tablet",
+   "status": 200,
+   "body": {
+    "approximateGroup": {
+     "inputTerm": null,
+     "candidate": [
+      {
+       "rxcui": "330396",
+       "rxaui": "1507157",
+       "score": "12.699365615844727",
+       "rank": "1",
+       "name": "pantoprazole 40 MG",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "283669",
+       "rxaui": "7736156",
+       "score": "12.176103591918945",
+       "rank": "2",
+       "name": "pantoprazole 40 MG Injection",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "283669",
+       "rxaui": "7736162",
+       "score": "12.176103591918945",
+       "rank": "2",
+       "name": "pantoprazole 40 MG Injection",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "762829",
+       "rxaui": "2775283",
+       "score": "11.713580739974976",
+       "rank": "4",
+       "name": "pantoprazole 40 MG Oral Suspension",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "763306",
+       "rxaui": "6346844",
+       "score": "11.713580739974976",
+       "rank": "4",
+       "name": "pantoprazole 40 MG Oral Granules",
+       "source": "RXNORM"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/330396/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "40790",
+         "name": "pantoprazole",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/283669/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "40790",
+         "name": "pantoprazole",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/approximateTerm.json?maxEntries=5&term=Artemether+%2B+Lumefantrine+20%2F120+mg+tablet",
+   "status": 200,
+   "body": {
+    "approximateGroup": {
+     "inputTerm": null,
+     "candidate": [
+      {
+       "rxcui": "847731",
+       "rxaui": "12912575",
+       "score": "20.1527099609375",
+       "rank": "1",
+       "name": "ARTEMETHER 20/LUMEFANTRINE 120MG TAB",
+       "source": "VANDF"
+      },
+      {
+       "rxcui": "847731",
+       "rxaui": "12912576",
+       "score": "20.1527099609375",
+       "rank": "1",
+       "name": "ARTEMETHER 20MG/LUMEFANTRINE 120MG TAB",
+       "source": "VANDF"
+      },
+      {
+       "rxcui": "847731",
+       "rxaui": "2977708",
+       "score": "19.29730987548828",
+       "rank": "3",
+       "name": "ARTEMETHER 20/LUMEFANTRINE 120MG TAB,24",
+       "source": "VANDF"
+      },
+      {
+       "rxcui": "847731",
+       "rxaui": "2966907",
+       "score": "19.28766122055054",
+       "rank": "4",
+       "name": "artemether 20 MG / lumefantrine 120 MG Oral Tablet",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "847731",
+       "rxaui": "6364245",
+       "score": "19.28766122055054",
+       "rank": "4",
+       "name": "artemether 20 MG / lumefantrine 120 MG Oral Tablet",
+       "source": "RXNORM"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/847731/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "18343",
+         "name": "artemether",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        },
+        {
+         "rxcui": "847728",
+         "name": "lumefantrine",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/approximateTerm.json?maxEntries=5&term=Glucophage+500+mg",
+   "status": 200,
+   "body": {
+    "approximateGroup": {
+     "inputTerm": null,
+     "candidate": [
+      {
+       "rxcui": "861008",
+       "rxaui": "2644325",
+       "score": "13.045700073242188",
+       "rank": "1",
+       "source": "GS"
+      },
+      {
+       "rxcui": "860976",
+       "rxaui": "12307531",
+       "score": "12.533699035644531",
+       "rank": "2",
+       "name": "metformin hydrochloride 500 MG [Glucophage]",
+       "source": "RXNORM"
+      },
+      {
+       "rxcui": "860976",
+       "rxaui": "3735305",
+       "score": "12.533699035644531",
+       "rank": "2",
+       "name": "metFORMIN hydrochloride 500 MG [Glucophage]",
+       "source": "RXNORM"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/861008/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/860976/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "6809",
+         "name": "metformin",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/approximateTerm.json?maxEntries=5&term=Xq+zzv",
+   "status": 200,
+   "body": {
+    "approximateGroup": {
+     "inputTerm": null,
+     "candidate": [
+      {
+       "rxcui": "2530890",
+       "rxaui": "12542510",
+       "score": "2.4395956993103027",
+       "rank": "1",
+       "name": "zzvoclosporin",
+       "source": "VANDF"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/2530890/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/1807888/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "6809",
+         "name": "metformin",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/1807915/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "6809",
+         "name": "metformin",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/251872/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "40790",
+         "name": "pantoprazole",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/2675781/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "40790",
+         "name": "pantoprazole",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/2675784/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "40790",
+         "name": "pantoprazole",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/2675786/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "40790",
+         "name": "pantoprazole",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/314200/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "40790",
+         "name": "pantoprazole",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/860975/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "6809",
+         "name": "metformin",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/860981/related.json?tty=IN",
+   "status": 200,
+   "body": {
+    "relatedGroup": {
+     "rxcui": null,
+     "conceptGroup": [
+      {
+       "tty": "IN",
+       "conceptProperties": [
+        {
+         "rxcui": "6809",
+         "name": "metformin",
+         "synonym": "",
+         "tty": "IN",
+         "language": "ENG",
+         "suppress": "N",
+         "umlscui": ""
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://rxnav.nlm.nih.gov/REST/rxcui/860975/properties.json",
+   "status": 200,
+   "body": {
+    "properties": {
+     "rxcui": "860975",
+     "name": "24 HR metformin hydrochloride 500 MG Extended Release Oral Tablet",
+     "synonym": "metformin HCl 500 MG 24 HR Extended Release Oral Tablet",
+     "tty": "SCD",
+     "language": "ENG",
+     "suppress": "N",
+     "umlscui": ""
+    }
+   }
+  }
+ ]
+}
