@@ -1,14 +1,16 @@
 "use client";
 
 import { Mail } from "lucide-react";
+import Link from "next/link";
 import { type Column, DataTable } from "@/components/data-table";
 import { EmailThread } from "@/components/email-thread";
 import { EventTimeline } from "@/components/event-timeline";
 import { PageHeader, Panel } from "@/components/page";
 import { EmptyState, ErrorState, LoadingBlock } from "@/components/states";
 import { StatusBadge } from "@/components/status-badge";
+import { buttonVariants } from "@/components/ui/button";
 import { emailView, orderTimeline } from "@/lib/api/mappers";
-import { useOrder } from "@/lib/api/queries";
+import { isNotFound, useOrder } from "@/lib/api/queries";
 import type { OrderDetail as Order } from "@/lib/api/types";
 import { formatDate, formatETB, formatNumber } from "@/lib/format";
 import { PO_STATUS, statusMeta } from "@/lib/status";
@@ -44,10 +46,29 @@ export function OrderDetailView({ id }: { id: number }) {
         <LoadingBlock height={300} />
       </div>
     );
+  if (q.isError && isNotFound(q.error))
+    return (
+      <div className="space-y-5">
+        <PageHeader title="Order not found" />
+        <div className="rounded-xl border bg-card">
+          <EmptyState
+            title={`There is no purchase order #${id}`}
+            action={
+              <Link href="/orders" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                Back to orders
+              </Link>
+            }
+          />
+        </div>
+      </div>
+    );
   if (q.isError)
     return (
-      <div className="rounded-xl border bg-card">
-        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      <div className="space-y-5">
+        <PageHeader title="Order" />
+        <div className="rounded-xl border bg-card">
+          <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+        </div>
       </div>
     );
   const o = q.data;

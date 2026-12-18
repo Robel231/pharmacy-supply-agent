@@ -6,6 +6,7 @@ import { type Column, DataTable } from "@/components/data-table";
 import { PageHeader, Panel } from "@/components/page";
 import { EmptyState, ErrorState, LoadingBlock } from "@/components/states";
 import { StatusBadge } from "@/components/status-badge";
+import { buttonVariants } from "@/components/ui/button";
 import { useRfqs, useSuppliers } from "@/lib/api/queries";
 import type { RFQOut, SupplierOut } from "@/lib/api/types";
 import { formatDateTime, formatETB } from "@/lib/format";
@@ -140,15 +141,28 @@ export function SupplierDetailView({ id }: { id: number }) {
   if (q.isPending) return <LoadingBlock height={320} />;
   if (q.isError)
     return (
-      <div className="rounded-xl border bg-card">
-        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      <div className="space-y-5">
+        <PageHeader title="Supplier" />
+        <div className="rounded-xl border bg-card">
+          <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+        </div>
       </div>
     );
   const s = q.data.find((x) => x.supplier_id === id);
   if (!s)
     return (
-      <div className="rounded-xl border bg-card">
-        <EmptyState title="No such supplier" />
+      <div className="space-y-5">
+        <PageHeader title="Supplier not found" />
+        <div className="rounded-xl border bg-card">
+          <EmptyState
+            title={`There is no supplier #${id}`}
+            action={
+              <Link href="/suppliers" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                Back to suppliers
+              </Link>
+            }
+          />
+        </div>
       </div>
     );
   return (

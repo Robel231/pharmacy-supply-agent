@@ -6,7 +6,10 @@
 //   npm run dev            # in another terminal (or point SMOKE_URL at a running app)
 //   npm run smoke
 //
-// Env: SMOKE_URL (default http://localhost:3077), CHROME_PATH (default google-chrome).
+// Env: SMOKE_URL (default http://localhost:3077), CHROME_PATH (default google-chrome),
+// SMOKE_EMAIL and SMOKE_PASSWORD, or --email/--password (a demo user; without them
+// pages are visited signed out),
+// SMOKE_ORDER and SMOKE_SUPPLIER, or --order/--supplier (ids for the detail pages, default 1).
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,15 +20,20 @@ const chrome = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 const out = resolve(fileURLToPath(new URL("..", import.meta.url)), "smoke-output");
 mkdirSync(out, { recursive: true });
 
+function cliArg(name) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > -1 ? process.argv[i + 1] : undefined;
+}
+
 const ROUTES = [
   "/login",
   "/",
   "/approvals",
   "/plan",
   "/orders",
-  "/orders/1",
+  `/orders/${cliArg("order") ?? process.env.SMOKE_ORDER ?? "1"}`,
   "/suppliers",
-  "/suppliers/1",
+  `/suppliers/${cliArg("supplier") ?? process.env.SMOKE_SUPPLIER ?? "1"}`,
   "/inventory",
   "/receiving",
   "/expiry",
@@ -49,7 +57,29 @@ const browser = await puppeteer.launch({ executablePath: chrome, headless: true,
 const failures = [];
 const apiAnswers = new Map();
 
+// Sign in once (the session cookie is shared by every page of the browser), so the
+// app pages render with real data instead of redirecting to /login.
+async function signIn() {
+  const email = cliArg("email") ?? process.env.SMOKE_EMAIL;
+  const password = cliArg("password") ?? process.env.SMOKE_PASSWORD;
+  if (!email || !password) {
+    console.log("SMOKE_EMAIL / SMOKE_PASSWORD not set: visiting pages signed out.\n");
+    return;
+  }
+  const page = await browser.newPage();
+  await page.goto(`${base}/login`, { waitUntil: "networkidle0", timeout: 60_000 });
+  const status = await page.evaluate(
+    async (body) =>
+      (await fetch("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body })).status,
+    JSON.stringify({ email, password }),
+  );
+  await page.close();
+  if (status !== 200) throw new Error(`sign-in as ${email} answered ${status}`);
+  console.log(`Signed in as ${email}.\n`);
+}
+
 try {
+  await signIn();
   for (const theme of THEMES) {
     for (const vp of VIEWPORTS) {
       const page = await browser.newPage();
