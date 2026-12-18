@@ -104,7 +104,28 @@ def ask(
             reply.tool_calls.append({"name": fc.name, "args": fc.args, "result": result})
             messages.append(Message("tool", tool_name=fc.name, tool_result=result))
     else:
-        answer = "I could not finish that in a few steps; please ask more specifically."
+        # Out of tool steps: ask once more without tools, so the user gets the best
+        # answer the gathered results allow rather than a refusal.
+        messages.append(
+            Message(
+                "user",
+                "Answer my question now from the tool results above, without calling "
+                "more tools. Say briefly what you could not check.",
+            )
+        )
+        try:
+            step = ctx.llm.step(
+                purpose="chat.turn",
+                system=system,
+                messages=messages,
+                tools=[],
+                ref=f"chat:{conv}",
+            )
+            reply.usage.add(step.usage)
+            answer = step.response.text.strip()
+        except LLMError:
+            answer = ""
+        answer = answer or "I could not finish that in a few steps; please ask more specifically."
     reply.answer = answer or "I have no answer to that."
     ctx.session.add(
         ChatMessage(

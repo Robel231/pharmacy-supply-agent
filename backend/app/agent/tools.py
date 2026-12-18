@@ -413,6 +413,36 @@ def plan_summary(tc: ToolContext, a: NoArgs) -> dict[str, Any]:
         .where(Action.status == ActionStatus.PENDING_APPROVAL)
     )
     nm = next_money(run)
+    by_branch: dict[str, dict[str, Any]] = {}
+
+    def row(name: str) -> dict[str, Any]:
+        return by_branch.setdefault(
+            name,
+            {
+                "bought": 0,
+                "transfers_in": 0,
+                "unfunded": 0,
+                "unfunded_class_a": 0,
+                "margin_at_risk_per_day": 0.0,
+                "_top": [],
+            },
+        )
+
+    for line in run.lines:
+        row(line["branch"])["bought"] += 1
+    for t in run.transfers:
+        row(t["to_branch"])["transfers_in"] += 1
+    for d in run.deferred:
+        r = row(d["branch"])
+        r["unfunded"] += 1
+        r["unfunded_class_a"] += d.get("abc") == "A"
+        at_risk = float(d.get("daily_mean", 0)) * float(d.get("unit_margin_weighted", 0))
+        r["margin_at_risk_per_day"] += at_risk
+        r["_top"].append((at_risk, d["product"]))
+    for r in by_branch.values():
+        r["top_unfunded"] = [name for _, name in sorted(r.pop("_top"), reverse=True)[:3]]
+        r["margin_at_risk_per_day"] = round(r["margin_at_risk_per_day"])
+    ranked = sorted(by_branch.items(), key=lambda kv: -kv[1]["margin_at_risk_per_day"])
     text = (
         f"Plan for {run.plan_date.isoformat()}: needs {birr(run.needs or run.spend)} ETB, budget "
         f"{birr(run.budget)} ETB (weekly {birr(run.weekly_budget)} ETB, {birr(run.committed)} ETB "
@@ -426,8 +456,21 @@ def plan_summary(tc: ToolContext, a: NoArgs) -> dict[str, Any]:
             f" The next 10,000 ETB would protect about {birr(nm['extra_sales'])} ETB more sales "
             f"({birr(nm['extra_margin'])} ETB margin)."
         )
+    if ranked and ranked[0][1]["unfunded"]:
+        text += (
+            " Stockout risk by branch (needs left unfunded): "
+            + "; ".join(
+                f"{name} {r['unfunded']} lines ({r['unfunded_class_a']} class A, about "
+                f"{birr(r['margin_at_risk_per_day'])} ETB margin a day), mostly "
+                f"{', '.join(r['top_unfunded'])}"
+                for name, r in ranked
+                if r["unfunded"]
+            )
+            + "."
+        )
     return {
         "plan_run_id": run.id,
+        "by_branch": dict(ranked),
         "needs": run.needs,
         "budget": run.budget,
         "spend": run.spend,
@@ -496,7 +539,8 @@ TOOLS: dict[str, Tool] = {
         Tool(
             "plan_summary",
             "Today's plan: needs, budget, spend, protected sales and margin, what "
-            "the next 10,000 birr buys.",
+            "the next 10,000 birr buys, and per branch the lines bought, transfers in "
+            "and needs left unfunded (stockout risk) with the products most at risk.",
             NoArgs,
             plan_summary,
         ),

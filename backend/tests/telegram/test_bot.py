@@ -13,6 +13,8 @@ import pytest
 from sqlalchemy import Engine, func, select
 
 from app.adapters.llm import FakeLLM
+from app.adapters.llm.types import FunctionCall, LLMResponse
+from app.agent import chat
 from app.db import tenant_session
 from app.models import Action, Approval, AuditLog, ChatMessage, PlanRun, SyncState, User
 from app.models.enums import ActionKind, ActionStatus, ApprovalDecision, PolicyDecision, UserRole
@@ -462,6 +464,32 @@ def test_plain_text_goes_to_the_chat_agent(
         assert [c["name"] for c in rows[1].tool_calls] == ["list_actions"]
         logged = s.scalars(select(AuditLog).where(AuditLog.event == "chat_tool_calls")).all()
         assert any(r.approver_id == owner.id for r in logged)
+
+
+def test_chat_out_of_tool_steps_still_answers_from_what_it_gathered(
+    app_engine: Engine,
+    tg_tenant: uuid.UUID,
+    linked: None,
+    fake: FakeTransport,
+) -> None:
+    llm = FakeLLM()
+    for _ in range(chat.MAX_STEPS):
+        llm.push(
+            "chat.turn", LLMResponse(text="", function_calls=(FunctionCall("plan_summary", {}),))
+        )
+    llm.push("chat.turn", "Piassa is most at risk: it has the most unfunded lines.")
+    bot = Bot(fake, engine=app_engine, backend=llm, clock=lambda: LATER)
+    bot.handle_update(text_update(CHATS.owner, "Which branch is most at risk of stockouts?"))
+    assert (
+        fake.to(CHATS.owner)[-1]["text"]
+        == "Piassa is most at risk: it has the most unfunded lines."
+    )
+    last = llm.requests[-1]
+    assert not last.tools  # the final turn may not call tools
+    summary = next(
+        m.tool_result for m in last.messages if m.role == "tool" and m.tool_name == "plan_summary"
+    )
+    assert summary and "by_branch" in summary
 
 
 def test_a_failing_update_does_not_stop_the_bot(
