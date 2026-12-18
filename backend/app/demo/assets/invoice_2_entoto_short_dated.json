@@ -1,0 +1,131 @@
+{
+  "scenario": "entoto_short_dated",
+  "receive_date": "2026-12-18",
+  "branch": "Piassa",
+  "supplier": {
+    "key": 2,
+    "name": "Entoto Drug Supplies",
+    "persona": "short_dated",
+    "min_shelf_life_days": 120
+  },
+  "purchase_order": {
+    "number": "PO-2026-0415",
+    "lines": [
+      {
+        "po_line_id": 1,
+        "product_key": 11,
+        "sku": "SP-0012",
+        "product_name": "Ciprofloxacin 250 mg tablet",
+        "packs": 10,
+        "pack_size": 10,
+        "qty_ordered": 100,
+        "price_per_pack": 29342,
+        "qty_confirmed": 100
+      },
+      {
+        "po_line_id": 2,
+        "product_key": 178,
+        "sku": "SP-0179",
+        "product_name": "Omeprazole 40 mg injection",
+        "packs": 2,
+        "pack_size": 20,
+        "qty_ordered": 40,
+        "price_per_pack": 158438,
+        "qty_confirmed": 40
+      },
+      {
+        "po_line_id": 3,
+        "product_key": 69,
+        "sku": "SP-0070",
+        "product_name": "Ibuprofen 400 mg tablet",
+        "packs": 10,
+        "pack_size": 10,
+        "qty_ordered": 100,
+        "price_per_pack": 23811,
+        "qty_confirmed": 100
+      },
+      {
+        "po_line_id": 4,
+        "product_key": 149,
+        "sku": "SP-0150",
+        "product_name": "Cetirizine 10 mg tablet",
+        "packs": 4,
+        "pack_size": 20,
+        "qty_ordered": 80,
+        "price_per_pack": 34068,
+        "qty_confirmed": 80
+      }
+    ]
+  },
+  "extraction": {
+    "supplier_name": "Entoto Drug Supplies",
+    "supplier_tin": "0001250405",
+    "invoice_number": "EDS-0098431",
+    "invoice_date": "2026-12-18",
+    "po_reference": "PO-2026-0415",
+    "currency": "ETB",
+    "lines": [
+      {
+        "line_no": 1,
+        "product_text": "CIPROFLOXACIN 250MG TAB 10x10",
+        "qty": 10,
+        "qty_unit": "pack",
+        "unit_price": 293.42,
+        "line_total": 2934.2,
+        "lot": "ED265397G",
+        "expiry": "2028-04-30",
+        "expiry_text": "04/2028",
+        "legible": true
+      },
+      {
+        "line_no": 2,
+        "product_text": "OMEPRAZOLE 40MG INJ x20",
+        "qty": 2,
+        "qty_unit": "pack",
+        "unit_price": 1584.38,
+        "line_total": 3168.76,
+        "lot": "ED257764K",
+        "expiry": "2027-03-08",
+        "expiry_text": "08/03/2027",
+        "legible": true
+      },
+      {
+        "line_no": 3,
+        "product_text": "IBUPROFEN 400MG TAB 10x10",
+        "qty": 10,
+        "qty_unit": "pack",
+        "unit_price": 238.11,
+        "line_total": 2381.1,
+        "lot": "ED252074E",
+        "expiry": "2028-08-31",
+        "expiry_text": "08/2028",
+        "legible": true
+      },
+      {
+        "line_no": 4,
+        "product_text": "CETIRIZINE 10MG TAB 20x10",
+        "qty": 4,
+        "qty_unit": "pack",
+        "unit_price": 340.68,
+        "line_total": 1362.72,
+        "lot": "ED263222H",
+        "expiry": "2029-02-28",
+        "expiry_text": "02/2029",
+        "legible": true
+      }
+    ],
+    "subtotal": 9846.78,
+    "vat": 1477.02,
+    "total": 11323.8,
+    "notes": null
+  },
+  "expected_line_issues": {
+    "1": [],
+    "2": [
+      "short_shelf_life"
+    ],
+    "3": [],
+    "4": []
+  },
+  "expected_order_status": {}
+}
