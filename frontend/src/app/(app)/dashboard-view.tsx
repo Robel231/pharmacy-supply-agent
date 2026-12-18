@@ -9,7 +9,7 @@ import { Panel } from "@/components/page";
 import { EmptyState, ErrorState, LoadingBlock, LoadingRows } from "@/components/states";
 import { buttonVariants } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { isNotFound, useActions, useBacktest, useBriefings, usePlanLatest } from "@/lib/api/queries";
+import { isNotFound, useActions, useBacktest, useBriefings, usePlanLatest, useTransferOrders } from "@/lib/api/queries";
 import type { PlanRunOut } from "@/lib/api/types";
 import { useSession } from "@/lib/auth/session";
 import { useBranch } from "@/lib/branch";
@@ -26,13 +26,15 @@ function NoPlanYet() {
 /** Per branch: lines this plan buys, lines it covers by transfer, and needs it could not fund. */
 function RiskByBranch({ plan }: { plan: PlanRunOut }) {
   const { scope } = useBranch();
+  const tos = useTransferOrders();
   const rows = new Map<number, { category: string; bought: number; transfer: number; deferred: number }>();
   const row = (id: number, name: string) => {
     if (!rows.has(id)) rows.set(id, { category: name, bought: 0, transfer: 0, deferred: 0 });
     return rows.get(id)!;
   };
   for (const l of plan.lines) row(l.branch_id, l.branch).bought += 1;
-  for (const t of plan.transfers) row(t.to_branch_id, t.to_branch).transfer += 1;
+  // transfer lines as the orders carry them (small lines are dropped when orders are built)
+  for (const t of tos.data ?? []) if (t.plan_run_id === plan.id && t.status !== "cancelled") row(t.to_branch_id, t.to_branch).transfer += t.lines;
   for (const d of plan.deferred) row(d.branch_id, d.branch).deferred += 1;
   const data = [...rows]
     .filter(([id]) => scope === "all" || id === scope)

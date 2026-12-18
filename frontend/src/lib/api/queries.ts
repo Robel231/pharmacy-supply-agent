@@ -158,6 +158,14 @@ export function useRecalls() {
   });
 }
 
+/** Transfer orders as the backend groups them: one per route, small lines dropped. */
+export function useTransferOrders() {
+  return useQuery({
+    queryKey: ["transfer-orders"] as const,
+    queryFn: () => unwrap(api.GET("/api/v1/transfer-orders")),
+  });
+}
+
 /** Matched batches per branch, for one recall or (without an id) all of them. */
 export function useRecallHits(recallId?: number) {
   return useQuery({

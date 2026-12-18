@@ -13,12 +13,12 @@ import { EmptyState, ErrorState, LoadingBlock } from "@/components/states";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { api, unwrap } from "@/lib/api/client";
-import { isNotFound, qk, usePlanLatest } from "@/lib/api/queries";
-import type { DeferredLine, PlanLine, PlanRunOut, PlanTransfer } from "@/lib/api/types";
+import { isNotFound, qk, usePlanLatest, useTransferOrders } from "@/lib/api/queries";
+import type { DeferredLine, PlanLine, PlanRunOut, TransferOrderOut } from "@/lib/api/types";
 import { useSession } from "@/lib/auth/session";
 import { useBranch } from "@/lib/branch";
 import { formatETB, formatNumber } from "@/lib/format";
-import { BINDING_LABEL, DEFERRED_REASON, TRANSFER_KIND, plainWords } from "@/lib/status";
+import { BINDING_LABEL, DEFERRED_REASON, TRANSFER_STATUS, plainWords, statusMeta } from "@/lib/status";
 import { PlanLineSheet } from "./plan-line-sheet";
 
 const lineKey = (l: PlanLine) => `${l.product_id}-${l.branch_id}-${l.supplier_id}`;
@@ -74,12 +74,37 @@ const LINE_COLUMNS: Column<PlanLine>[] = [
   },
 ];
 
-const TRANSFER_COLUMNS: Column<PlanTransfer>[] = [
-  { id: "product", header: "Product", primary: true, sortValue: (t) => t.product, cell: (t) => <span className="font-medium">{t.product}</span> },
-  { id: "route", header: "Route", sortValue: (t) => `${t.from_branch}${t.to_branch}`, cell: (t) => `${t.from_branch} → ${t.to_branch}` },
+const TRANSFER_COLUMNS: Column<TransferOrderOut>[] = [
+  {
+    id: "route",
+    header: "Route",
+    primary: true,
+    sortValue: (t) => `${t.from_branch}${t.to_branch}`,
+    cell: (t) => (
+      <div className="min-w-0">
+        <div className="font-medium whitespace-nowrap">
+          {t.from_branch} → {t.to_branch}
+        </div>
+        <div className="text-xs text-muted-foreground">{t.reference}</div>
+      </div>
+    ),
+  },
+  {
+    id: "lines",
+    header: "Lines",
+    align: "right",
+    sortValue: (t) => t.lines,
+    cell: (t) => (
+      <span className="whitespace-nowrap" title={t.dropped_lines ? `${t.dropped_lines} small lines dropped` : undefined}>
+        {formatNumber(t.lines)}
+        {t.dropped_lines > 0 && <span className="text-xs text-muted-foreground"> (+{t.dropped_lines} dropped)</span>}
+      </span>
+    ),
+  },
   { id: "units", header: "Units", align: "right", sortValue: (t) => t.units, cell: (t) => formatNumber(t.units) },
-  { id: "kind", header: "Reason", sortValue: (t) => t.kind, cell: (t) => (t.kind === "expiry_rescue" ? <StatusBadge tone="warning" label="Expiry rescue" /> : plainWords(TRANSFER_KIND, t.kind)) },
-  { id: "protected", header: "Protects", align: "right", sortValue: (t) => t.protected_sales, cell: (t) => formatETB(t.protected_sales) },
+  { id: "value", header: "Value", align: "right", sortValue: (t) => t.value, cell: (t) => <span className="whitespace-nowrap">{formatETB(t.value)}</span> },
+  { id: "protected", header: "Protects", align: "right", sortValue: (t) => t.protected_sales, cell: (t) => <span className="whitespace-nowrap">{formatETB(t.protected_sales)}</span> },
+  { id: "status", header: "Status", sortValue: (t) => t.status, cell: (t) => <StatusBadge meta={statusMeta(TRANSFER_STATUS, t.status)} /> },
 ];
 
 const DEFERRED_COLUMNS: Column<DeferredLine>[] = [
@@ -160,6 +185,7 @@ function RunPlanButton() {
 
 export function PlanView() {
   const plan = usePlanLatest();
+  const tos = useTransferOrders();
   const { isOwner } = useSession();
   const { scope } = useBranch();
   const [selected, setSelected] = useState<PlanLine | null>(null);
@@ -191,7 +217,11 @@ export function PlanView() {
   const inScope = <T extends { branch_id: number }>(x: T) => scope === "all" || x.branch_id === scope;
   const lines = p.lines.filter(inScope);
   const deferred = p.deferred.filter(inScope);
-  const transfers = p.transfers.filter((t) => scope === "all" || t.from_branch_id === scope || t.to_branch_id === scope);
+  const transfers = (tos.data ?? []).filter(
+    (t) => t.plan_run_id === p.id && t.status !== "cancelled" && (scope === "all" || t.from_branch_id === scope || t.to_branch_id === scope),
+  );
+  const transferLines = transfers.reduce((s, t) => s + t.lines, 0);
+  const droppedLines = transfers.reduce((s, t) => s + t.dropped_lines, 0);
   const curve: MarginalPoint[] = p.curve.map((c) => ({ budget: c.budget, protectedSales: c.protected_sales, protectedMargin: c.protected_margin }));
 
   return (
@@ -200,7 +230,13 @@ export function PlanView() {
         <KpiCard label="Plan spend" value={formatETB(p.spend)} icon={Banknote} hint={`of ${formatETB(p.budget)} budget`} />
         <KpiCard label="Protected sales" value={formatETB(p.protected_sales)} icon={ShieldCheck} hint="expected sales this plan serves" />
         <KpiCard label="Protected margin" value={formatETB(p.protected_margin)} icon={PackageCheck} hint="gross margin on those sales" />
-        <KpiCard label="Transfers" value={formatNumber(p.transfers_count)} icon={Truck} hint={`lines · ${p.deferred_count} needs not funded`} />
+        <KpiCard
+          label="Transfer orders"
+          value={tos.data ? formatNumber(transfers.length) : null}
+          loading={tos.isPending}
+          icon={Truck}
+          hint={tos.data ? `${formatNumber(transferLines)} lines · ${formatNumber(droppedLines)} small lines dropped` : undefined}
+        />
       </KpiGrid>
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -232,17 +268,23 @@ export function PlanView() {
       </Panel>
 
       <div className="grid gap-5 xl:grid-cols-2">
-        <Panel flush title="Transfers between branches" description="Stock moved before buying; grouped into one order per route">
-          <DataTable
-            rows={transfers}
-            columns={TRANSFER_COLUMNS}
-            getRowId={(t) => `${t.product_id}-${t.from_branch_id}-${t.to_branch_id}`}
-            filterText={(t) => `${t.product} ${t.from_branch} ${t.to_branch}`}
-            filterPlaceholder="Filter transfers…"
-            initialSort={{ id: "protected", dir: "desc" }}
-            maxHeight={420}
-            empty={<EmptyState compact title="No transfers in this plan" />}
-          />
+        <Panel
+          flush
+          title="Transfer orders"
+          description="Stock moved before buying: one order per route; lines too small to be worth the trip are dropped"
+        >
+          {tos.isError ? (
+            <ErrorState compact error={tos.error} onRetry={() => void tos.refetch()} />
+          ) : (
+            <DataTable
+              rows={transfers}
+              columns={TRANSFER_COLUMNS}
+              getRowId={(t) => t.id}
+              initialSort={{ id: "protected", dir: "desc" }}
+              maxHeight={420}
+              empty={<EmptyState compact title={tos.isPending ? "Loading transfer orders…" : "No transfers in this plan"} />}
+            />
+          )}
         </Panel>
         <Panel flush title="Not funded at this budget" description="Needs the budget could not cover: the stockout risk that remains">
           <DataTable
