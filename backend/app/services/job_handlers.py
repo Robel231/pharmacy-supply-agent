@@ -25,6 +25,7 @@ def morning_plan(ctx: Ctx, job: Job) -> dict[str, Any]:
     run = planner.morning_plan(
         ctx,
         curve=bool(opts.get("curve", True)),
+        force=bool(opts.get("force", False)),
         time_limit_s=float(opts.get("time_limit_s", 20.0)),
         curve_time_limit_s=float(opts.get("curve_time_limit_s", 4.0)),
     )
