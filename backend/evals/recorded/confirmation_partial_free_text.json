@@ -1,0 +1,11 @@
+{
+ "case": "confirmation_partial_free_text",
+ "source": "hand-written: the answer expected from the fast model; replace with --live --record",
+ "response": {
+  "text": "{\"kind\": \"confirmation\", \"reference\": \"PO-261218-007\", \"lines\": [{\"product_text\": \"ORS\", \"price_per_pack\": null, \"pack_size\": null, \"qty_available_packs\": null, \"qty_confirmed_packs\": 6, \"lead_time_days\": null, \"batch_expiry\": null}, {\"product_text\": \"zinc tablets\", \"price_per_pack\": null, \"pack_size\": null, \"qty_available_packs\": null, \"qty_confirmed_packs\": 4, \"lead_time_days\": null, \"batch_expiry\": null}], \"valid_until\": null, \"notes\": \"Partial: only 6 boxes of ORS this week; delivery Thursday.\"}",
+  "function_calls": [],
+  "tokens_in": 0,
+  "tokens_out": 0,
+  "model": ""
+ }
+}

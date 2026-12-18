@@ -14,6 +14,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -42,7 +43,7 @@ from app.core.optimizer import (
 )
 from app.core.rebalance import AtRiskStock, BranchStock, transfer_candidates
 from app.core.signals import CalendarSpan, WeatherDay, day_keys
-from app.core.supplier_stats import DeliveryRecord, SupplierStats, supplier_stats
+from app.core.supplier_stats import SupplierStats, supplier_stats
 from app.models import (
     Batch,
     Branch,
@@ -52,13 +53,13 @@ from app.models import (
     PurchaseOrder,
     Sale,
     Supplier,
-    SupplierDelivery,
     SupplierProduct,
     Tenant,
     TenantSettings,
     WeatherDaily,
 )
 from app.models.enums import BatchStatus, POStatus
+from app.services.supplier_data import delivery_records
 from app.timeutil import at_eat
 
 OPEN_PO_STATUSES = (
@@ -123,8 +124,19 @@ def load_inputs(
     as_of: date,
     budget: int | None = None,
     history_days: int = 180,
+    *,
+    product_ids: set[int] | None = None,
+    exclude_offers: frozenset[tuple[int, int]] = frozenset(),
+    exclude_po_ids: frozenset[int] = frozenset(),
+    drafts_on_order: bool = False,
 ) -> PlanningInputs:
-    """Read everything the plan needs for the tenant the session is scoped to."""
+    """Read everything the plan needs for the tenant the session is scoped to.
+
+    For a re-plan of missing lines: `product_ids` limits the plan to those products,
+    `exclude_offers` drops (product, supplier) offers (the supplier that just fell
+    short), `exclude_po_ids` stops counting a late order's units as on order, and
+    `drafts_on_order` counts today's not-yet-sent drafts, so other branches' needs the
+    morning plan already covered are not bought twice."""
     timings: dict[str, float] = {}
     t0 = time.perf_counter()
     tenant = session.execute(select(Tenant)).scalar_one()
@@ -135,16 +147,21 @@ def load_inputs(
     hist_start = as_of - timedelta(days=history_days)
     n_hist = history_days
 
-    products = {p.id: p for p in session.scalars(select(Product).where(Product.is_active))}
+    pq = select(Product).where(Product.is_active)
+    if product_ids is not None:
+        pq = pq.where(Product.id.in_(product_ids))
+    products = {p.id: p for p in session.scalars(pq)}
     branches = {b.id: b for b in session.scalars(select(Branch).order_by(Branch.id))}
     suppliers = {s.id: s for s in session.scalars(select(Supplier).where(Supplier.is_active))}
-    offers_rows = list(
-        session.scalars(
+    offers_rows = [
+        o
+        for o in session.scalars(
             select(SupplierProduct).where(
                 SupplierProduct.is_available, SupplierProduct.supplier_id.in_(suppliers)
             )
         )
-    )
+        if (o.product_id, o.supplier_id) not in exclude_offers
+    ]
 
     # Sales history as dense arrays per line.
     units: dict[LineKey, list[float]] = {}
@@ -153,11 +170,12 @@ def load_inputs(
         for bid in branches:
             units[(pid, bid)] = [0.0] * n_hist
             censored[(pid, bid)] = [False] * n_hist
-    rows = session.execute(
-        select(Sale.product_id, Sale.branch_id, Sale.day, Sale.units, Sale.stocked_out).where(
-            Sale.day >= hist_start, Sale.day < as_of
-        )
+    sq = select(Sale.product_id, Sale.branch_id, Sale.day, Sale.units, Sale.stocked_out).where(
+        Sale.day >= hist_start, Sale.day < as_of
     )
+    if product_ids is not None:
+        sq = sq.where(Sale.product_id.in_(product_ids))
+    rows = session.execute(sq)
     for pid, bid, day, u, so in rows:
         key = (pid, bid)
         if key in units:
@@ -235,25 +253,7 @@ def load_inputs(
     timings["forecast"] = time.perf_counter() - t1
 
     # Supplier reliability from delivery history.
-    hist_by_supplier: dict[int, list[DeliveryRecord]] = defaultdict(list)
-    for d in session.scalars(
-        select(SupplierDelivery).where(SupplierDelivery.ordered_at < at_eat(as_of, 0))
-    ):
-        lt = (
-            (d.delivered_at - d.ordered_at).total_seconds() / 86400.0
-            if d.delivered_at is not None
-            else None
-        )
-        promised = (d.promised_at - d.ordered_at).total_seconds() / 86400.0
-        hist_by_supplier[d.supplier_id].append(
-            DeliveryRecord(
-                None if lt is None else round(lt),
-                round(promised),
-                d.qty_ordered,
-                d.qty_delivered,
-                d.short_dated,
-            )
-        )
+    hist_by_supplier = delivery_records(session, at_eat(as_of, 0))
     sstats = {
         sid: supplier_stats(hist_by_supplier.get(sid, []), s.lead_time_promised_days)
         for sid, s in suppliers.items()
@@ -279,10 +279,11 @@ def load_inputs(
     for b in batch_rows:
         on_hand[(b.product_id, b.branch_id)] += b.qty
     on_order: dict[LineKey, int] = defaultdict(int)
+    statuses = (*OPEN_PO_STATUSES, POStatus.DRAFT) if drafts_on_order else OPEN_PO_STATUSES
     for po, line in session.execute(
         select(PurchaseOrder, POLine)
         .join(POLine, POLine.po_id == PurchaseOrder.id)
-        .where(PurchaseOrder.status.in_(OPEN_PO_STATUSES))
+        .where(PurchaseOrder.status.in_(statuses), PurchaseOrder.id.not_in(exclude_po_ids or {0}))
     ):
         qty = line.qty_confirmed if line.qty_confirmed is not None else line.packs * line.pack_size
         on_order[(line.product_id, po.branch_id)] += max(0, qty - (line.qty_received or 0))
@@ -456,8 +457,9 @@ def run_plan(
     curve_budgets: Sequence[int] | None = None,
     time_limit_s: float = 20.0,
     curve_time_limit_s: float = 4.0,
+    **load_kw: Any,
 ) -> PlanReport:
-    inputs = load_inputs(session, as_of, budget)
+    inputs = load_inputs(session, as_of, budget, **load_kw)
     timings = dict(inputs.timings)
     t0 = time.perf_counter()
     cfg = PlanConfig(**{**inputs.config.__dict__, "time_limit_s": time_limit_s})

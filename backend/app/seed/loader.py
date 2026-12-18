@@ -7,6 +7,7 @@ inserts it again."""
 
 from __future__ import annotations
 
+import random
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import timedelta
@@ -98,6 +99,17 @@ def _insert_unnest(
     return n
 
 
+STALE_PRICE_SHARE = 0.15
+
+
+def price_age_days(product_key: int) -> int:
+    """How old every supplier's price list for a product is at the end of the history:
+    20 days for most; 60-110 days for about 15% of products (deterministic per
+    product), whose prices the sourcing agent should refresh with an RFQ."""
+    rng = random.Random(f"price-age:{product_key}")
+    return rng.randint(60, 110) if rng.random() < STALE_PRICE_SHARE else 20
+
+
 def load(
     data: SeedData,
     *,
@@ -181,13 +193,13 @@ def load(
              for x in data.suppliers],
         )  # fmt: skip
         smap = {x.key: sid for x, sid in zip(data.suppliers, supplier_ids, strict=True)}
-        price_date = at_eat(data.end - timedelta(days=20))
         counts["supplier_products"] = _insert(
             s, SupplierProduct,
             (dict(tenant_id=tid, supplier_id=smap[o.supplier], product_id=pmap[o.product],
                   supplier_sku=f"{o.supplier}-{o.product:04d}", pack_size=o.pack_size,
                   moq_packs=o.moq_packs, price_per_pack=o.price_per_pack,
-                  price_breaks=o.price_breaks, price_updated_at=price_date)
+                  price_breaks=o.price_breaks,
+                  price_updated_at=at_eat(data.end - timedelta(days=price_age_days(o.product))))
              for o in data.offers),
         )  # fmt: skip
 
@@ -253,7 +265,7 @@ def load(
             [po_id] = _insert_returning(
                 s, PurchaseOrder,
                 [dict(tenant_id=tid, reference=ref, supplier_id=smap[o.supplier],
-                      branch_id=bmap[o.branch], status=status, total_value=total,
+                      branch_id=bmap[o.branch], status=status, total_value=total, origin="manual",
                       expected_at=at_eat(o.expected, 12), sent_at=at_eat(o.ordered, 10),
                       thread_id=f"<{ref.lower()}@{slug}.example>",
                       notes="Placed by the pharmacist before the agent was switched on.")],
