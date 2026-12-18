@@ -11,12 +11,43 @@ import { cn } from "@/lib/utils";
 /** The differences the three-way match reports (backend core/three_way_match.py). */
 export const DIFFERENCE = {
   short: { label: "Short shipped", tone: "warning" },
+  not_delivered: { label: "Not delivered", tone: "serious" },
   over: { label: "Over shipped", tone: "info" },
+  billed_not_received: { label: "Billed, not received", tone: "serious" },
+  above_confirmation: { label: "More than confirmed", tone: "info" },
   substitute: { label: "Substituted product", tone: "serious" },
+  not_ordered: { label: "Not on the order", tone: "serious" },
+  unmatched: { label: "Product not recognised", tone: "serious" },
+  low_confidence_match: { label: "Unsure product match", tone: "warning" },
+  duplicate_line: { label: "Line billed twice", tone: "serious" },
+  missing_lot: { label: "No lot number", tone: "warning" },
+  missing_expiry: { label: "No expiry date", tone: "warning" },
+  expired: { label: "Already expired", tone: "critical" },
+  short_shelf_life: { label: "Shelf life below minimum", tone: "critical" },
   price_above_confirmed: { label: "Price above confirmed", tone: "critical" },
-  short_dated: { label: "Shelf life below minimum", tone: "critical" },
-  unmatched: { label: "Not on the order", tone: "serious" },
-  quarantined_lot: { label: "Quarantined lot", tone: "critical" },
+  line_total_mismatch: { label: "Line total does not add up", tone: "warning" },
+} as const satisfies Record<string, StatusMeta>;
+
+export const REMEDY: Record<string, string> = {
+  credit_note: "Credit note",
+  return_for_credit: "Return for credit",
+  replacement: "Replacement",
+  deliver_balance: "Deliver the balance",
+};
+
+export const SEVERITY = {
+  block: { label: "Blocks booking", tone: "critical" },
+  review: { label: "Needs a person", tone: "warning" },
+  claim: { label: "Claim", tone: "serious" },
+  info: { label: "Note", tone: "neutral" },
+} as const satisfies Record<string, StatusMeta>;
+
+export const MATCH_STATUS = {
+  clean: { label: "Matches the order", tone: "success" },
+  differences: { label: "Differences found", tone: "warning" },
+  needs_review: { label: "Needs review", tone: "serious" },
+  ok: { label: "OK", tone: "success" },
+  difference: { label: "Difference", tone: "warning" },
 } as const satisfies Record<string, StatusMeta>;
 export type DifferenceKind = keyof typeof DIFFERENCE;
 
