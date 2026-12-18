@@ -1,36 +1,62 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Pharmacy Supply Agent: web app
 
-## Getting Started
+Next.js (App Router, TypeScript strict), Tailwind v4, shadcn/ui on Base UI, Recharts,
+TanStack Query and a client generated from the backend's OpenAPI schema.
 
-First, run the development server:
+## Run it
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```sh
+# backend first (from the repo root): database, migrations, demo data, API on 8077
+docker compose up -d db
+make migrate seed
+uv run --directory backend uvicorn app.main:app --port 8077
+uv run --directory backend python -m app.worker      # jobs (plans, RFQs, sends)
+
+# then the web app
+cd frontend
+cp .env.example .env.local     # API_BASE_URL defaults to http://localhost:8077
+npm install
+npm run dev                    # http://localhost:3077
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Sign in with a demo user from the root `.env.example` (the owner sees everything;
+branch staff are locked to their branch). If the dashboard has no plan yet, run one
+from the buying-plan page.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The browser only ever calls its own origin: `next.config.ts` rewrites `/api/*` and
+`/healthz` to `API_BASE_URL`, so the session cookie stays same-origin.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Scripts
 
-## Learn More
+| Script | What it does |
+| --- | --- |
+| `npm run dev` / `start` | Dev / production server on port 3077 |
+| `npm run lint`, `typecheck`, `build` | The checks; all three must be green |
+| `npm run gen:api` | Regenerate `src/lib/api/schema.d.ts` from a running backend (`OPENAPI_URL`, default `http://localhost:8077/openapi.json`) |
+| `npm run gen:api:offline` | The same, importing the FastAPI app from `../backend` (no server needed) |
+| `npm run smoke -- --email … --password … [--order id] [--supplier id]` | Headless Chrome visits every route at 390 px and 1440 px, light and dark, signed in; fails on console errors, page errors, horizontal overflow or a missing heading. Screenshots go to `smoke-output/` |
 
-To learn more about Next.js, take a look at the following resources:
+## Layout
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `src/app/login`: sign-in.
+- `src/app/(app)/…`: the signed-in pages, one folder per route, with the shell in `components/shell`.
+- `src/lib/api`: the generated client (`client.ts`), type aliases, TanStack Query hooks (`queries.ts`) and mappers from API shapes to view models.
+- `src/lib/format.ts`: money is integer santim from the API and shown in ETB; every date is in Africa/Addis_Ababa.
+- `src/lib/status.ts`: the one vocabulary of statuses, labels and tones.
+- `src/components`: KPI cards, data table, status badges, action cards, timeline, email thread, chat, states, and `charts/`.
+- `/styleguide`: every component with seeded sample data. It is available in dev, and in production only with `NEXT_PUBLIC_ENABLE_STYLEGUIDE=1`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## What is wired
 
-## Deploy on Vercel
+The following pages run against `/api/v1`:
+- sign-in;
+- dashboard;
+- approvals;
+- buying plan, including what-if and explain;
+- orders and order detail;
+- suppliers;
+- chat;
+- audit log;
+- settings.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The inventory, receiving, expiry and recalls, and backtest pages show an empty state that names the endpoint they wait for. The chat endpoint returns whole answers rather than a stream.
