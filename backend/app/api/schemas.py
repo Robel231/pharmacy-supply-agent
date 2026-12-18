@@ -496,6 +496,7 @@ class SettingsOut(Model):
     auto_order_value_limit: int
     rfq_value_limit: int
     price_rise_approval_pct: float
+    price_drop_approval_pct: float
     counter_offer_threshold_pct: float
     counter_offer_max_rounds: int
     essential_weight: float
@@ -517,6 +518,7 @@ class SettingsIn(BaseModel):
     auto_order_value_limit: int | None = Field(default=None, ge=0)
     rfq_value_limit: int | None = Field(default=None, ge=0)
     price_rise_approval_pct: float | None = Field(default=None, ge=0, le=100)
+    price_drop_approval_pct: float | None = Field(default=None, ge=1, le=100)
     counter_offer_threshold_pct: float | None = Field(default=None, ge=0, le=100)
     counter_offer_max_rounds: int | None = Field(default=None, ge=0, le=5)
     essential_weight: float | None = Field(default=None, ge=1, le=5)
@@ -550,3 +552,202 @@ class EnqueueOut(Model):
         description="tenant id -> job id (None: already queued)"
     )
     ran: list[JobStatus]
+
+
+# ------------------------------------------------------------------- phase 3: recalls
+
+
+class RecallOut(Model):
+    id: int
+    source: str
+    external_id: str
+    ingredient: str
+    product_description: str
+    lot_numbers: list[Any]
+    classification: str
+    reason: str
+    published_on: date | None
+    matched_batches: int = 0
+    quarantined_batches: int = 0
+
+
+class RecallHitOut(BaseModel):
+    match_id: int
+    batch_id: int
+    product_id: int
+    product_name: str
+    branch_id: int
+    branch_name: str
+    supplier_id: int | None
+    lot_number: str
+    expiry_date: date
+    qty: int
+    value: int
+    match_type: str
+    match_status: str
+    batch_status: str
+
+
+class RecallPollIn(BaseModel):
+    since: date | None = None
+    terms: list[str] | None = Field(default=None, max_length=20)
+
+
+class RecallPollOut(BaseModel):
+    fetched: int
+    new_recalls: int
+    matched_batches: int
+    quarantined: int
+    to_review: int
+    returns_drafted: int
+    errors: list[str]
+
+
+# -------------------------------------------------------------------- phase 3: expiry
+
+
+class ExpiryActionOut(BaseModel):
+    kind: str
+    value: int
+    units: int
+    deadline: date | None
+
+
+class ExpiryRiskOut(BaseModel):
+    batch_id: int
+    product_id: int
+    product_name: str
+    branch_id: int
+    branch_name: str
+    lot_number: str
+    qty: int
+    expiry_date: date
+    days_left: int
+    p_sell_all: float
+    expected_unsold: float
+    value_at_risk: int
+    supplier_id: int | None
+    supplier_name: str | None
+    return_deadline: date | None
+    return_days_left: int | None
+    actions: list[ExpiryActionOut]
+
+
+# ------------------------------------------------------------------ phase 3: backtest
+
+
+class BacktestArmOut(BaseModel):
+    stockout_days_a: int
+    stockout_days: int
+    lost_units: int
+    lost_sales_value: int
+    lost_margin: int
+    sales_value: int
+    fill_rate: float
+    expired_units: int
+    expired_value: int
+    avg_inventory_value: int
+    end_inventory_value: int
+    purchase_spend: int
+    supplier_orders: int
+    order_lines: int
+    transfer_lines: int
+    transfer_cost: int
+    deliveries: int
+    staff_hours: float
+
+
+class BacktestSavingsOut(BaseModel):
+    lost_sales_avoided: int
+    lost_margin_avoided: int
+    expired_value_avoided: int
+    inventory_freed: int
+    holding_cost_saved: int
+    transfer_cost: int
+    staff_hours_saved: float
+    total_money: int
+
+
+class BacktestDayOut(BaseModel):
+    day: date
+    agent_inventory: int
+    baseline_inventory: int
+    agent_lost_sales: int
+    baseline_lost_sales: int
+    agent_expired: int
+    baseline_expired: int
+
+
+class BacktestOut(BaseModel):
+    window_start: date
+    window_days: int
+    lines: int
+    products: int
+    weekly_budget: int
+    service_levels: dict[str, float]
+    agent: BacktestArmOut
+    baseline: BacktestArmOut
+    savings: BacktestSavingsOut
+    daily: list[BacktestDayOut]
+    agent_weekly_spend: list[int]
+    baseline_weekly_spend: list[int]
+    prepare_seconds: float
+    run_seconds: float
+    cached: bool
+
+
+# ----------------------------------------------------------------- phase 3: receiving
+
+
+class ReceivingIssueOut(BaseModel):
+    kind: str
+    severity: str
+    money_impact: int
+    units: int
+    detail: str
+
+
+class ReceivingLineOut(BaseModel):
+    line_no: int
+    product_text: str
+    product_id: int | None
+    match_confidence: str | None
+    relation: str
+    po_line_id: int | None
+    units_billed: int
+    units_received: int
+    price_per_pack: int
+    agreed_price_per_pack: int | None
+    lot: str | None
+    expiry: date | None
+    shelf_life_days: int | None
+    suggested_units_to_book: int
+    status: str
+    issues: list[ReceivingIssueOut]
+
+
+class ReceivingClaimOut(BaseModel):
+    kind: str
+    remedy: str
+    po_line_id: int | None
+    invoice_line_no: int | None
+    units: int
+    amount: int
+    description: str
+
+
+class ReceivingOut(BaseModel):
+    po_id: int
+    po_reference: str
+    status: str
+    invoice_total: int
+    credit_claimed: int
+    goods_claimed_value: int
+    payable_after_claims: int
+    issue_counts: dict[str, int]
+    lines: list[ReceivingLineOut]
+    claims: list[ReceivingClaimOut]
+    arithmetic_issues: list[str]
+    extraction: dict[str, Any]
+    batch_ids: list[int] = []
+    claim_action_id: int | None = None

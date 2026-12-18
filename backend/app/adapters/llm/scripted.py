@@ -245,6 +245,22 @@ def chat(req: LLMRequest) -> LLMResponse:
     )
 
 
+def receive_invoice(req: LLMRequest) -> LLMResponse:
+    """The demo invoices' ground truth: the photo is identified by its bytes (a real
+    model reads it; the replay only knows the four rendered demo invoices)."""
+    import hashlib  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    assets = Path(__file__).resolve().parents[2] / "demo" / "assets"
+    sent = {a.digest for m in req.messages for a in m.attachments}
+    for png in sorted(assets.glob("*.png")):
+        if hashlib.sha256(png.read_bytes()).hexdigest() in sent:
+            truth = json.loads(png.with_suffix(".json").read_text())
+            return _json(truth["extraction"])
+    return _json({"supplier_name": "", "invoice_number": "", "lines": [],
+                  "notes": "unreadable: not one of the demo invoices"})  # fmt: skip
+
+
 SCRIPTS: dict[str, Script] = {
     "email": write_email,
     "parse": parse_supplier_message,
@@ -252,4 +268,5 @@ SCRIPTS: dict[str, Script] = {
     "explain": explain,
     "briefing": briefing,
     "chat": chat,
+    "receive_invoice": receive_invoice,
 }

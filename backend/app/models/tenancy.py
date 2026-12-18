@@ -72,6 +72,8 @@ class TenantSettings(Base, TimestampMixin):
     # out for quotes instead of straight to the price-list supplier.
     rfq_value_limit: Mapped[int] = mapped_column(BigInteger, default=5_000_00)
     price_rise_approval_pct: Mapped[float] = mapped_column(Float, default=5.0)
+    # A price this much below the best recent one needs approval (unit errors).
+    price_drop_approval_pct: Mapped[float] = mapped_column(Float, default=35.0)
     counter_offer_threshold_pct: Mapped[float] = mapped_column(Float, default=5.0)
     counter_offer_max_rounds: Mapped[int] = mapped_column(Integer, default=2)
     holding_cost_rate_annual: Mapped[float] = mapped_column(Float, default=0.25)

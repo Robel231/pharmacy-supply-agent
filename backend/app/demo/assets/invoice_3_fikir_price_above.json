@@ -1,0 +1,131 @@
+{
+  "scenario": "fikir_price_above",
+  "receive_date": "2026-12-18",
+  "branch": "Megenagna",
+  "supplier": {
+    "key": 4,
+    "name": "Fikir Pharma Wholesale",
+    "persona": "balanced",
+    "min_shelf_life_days": 365
+  },
+  "purchase_order": {
+    "number": "PO-2026-0417",
+    "lines": [
+      {
+        "po_line_id": 1,
+        "product_key": 71,
+        "sku": "SP-0072",
+        "product_name": "Diclofenac 50 mg tablet",
+        "packs": 3,
+        "pack_size": 10,
+        "qty_ordered": 30,
+        "price_per_pack": 17114,
+        "qty_confirmed": 30
+      },
+      {
+        "po_line_id": 2,
+        "product_key": 25,
+        "sku": "SP-0026",
+        "product_name": "Metronidazole 500 mg tablet",
+        "packs": 4,
+        "pack_size": 10,
+        "qty_ordered": 40,
+        "price_per_pack": 27264,
+        "qty_confirmed": 40
+      },
+      {
+        "po_line_id": 3,
+        "product_key": 15,
+        "sku": "SP-0016",
+        "product_name": "Azithromycin 250 mg tablet",
+        "packs": 5,
+        "pack_size": 10,
+        "qty_ordered": 50,
+        "price_per_pack": 82573,
+        "qty_confirmed": 50
+      },
+      {
+        "po_line_id": 4,
+        "product_key": 0,
+        "sku": "SP-0001",
+        "product_name": "Amoxicillin 250 mg capsule",
+        "packs": 5,
+        "pack_size": 10,
+        "qty_ordered": 50,
+        "price_per_pack": 26461,
+        "qty_confirmed": 50
+      }
+    ]
+  },
+  "extraction": {
+    "supplier_name": "Fikir Pharma Wholesale",
+    "supplier_tin": "0001266243",
+    "invoice_number": "FPW-26-11873",
+    "invoice_date": "2026-12-18",
+    "po_reference": "PO-2026-0417",
+    "currency": "ETB",
+    "lines": [
+      {
+        "line_no": 1,
+        "product_text": "Voltaren 50mg tab 10x10",
+        "qty": 3,
+        "qty_unit": "pack",
+        "unit_price": 184.83,
+        "line_total": 554.49,
+        "lot": "FP267210E",
+        "expiry": "2028-08-31",
+        "expiry_text": "08/2028",
+        "legible": true
+      },
+      {
+        "line_no": 2,
+        "product_text": "Flagyl 500mg tab 10x10",
+        "qty": 4,
+        "qty_unit": "pack",
+        "unit_price": 272.64,
+        "line_total": 1090.56,
+        "lot": "FP259884C",
+        "expiry": "2028-12-31",
+        "expiry_text": "12/2028",
+        "legible": true
+      },
+      {
+        "line_no": 3,
+        "product_text": "Zithromax 250mg tab 10x6",
+        "qty": 50,
+        "qty_unit": "unit",
+        "unit_price": 82.57,
+        "line_total": 4128.5,
+        "lot": "FP254265B",
+        "expiry": "2028-12-31",
+        "expiry_text": "12/2028",
+        "legible": true
+      },
+      {
+        "line_no": 4,
+        "product_text": "Amoxil 250mg caps 10x10",
+        "qty": 5,
+        "qty_unit": "pack",
+        "unit_price": 264.61,
+        "line_total": 1323.05,
+        "lot": "FP262030A",
+        "expiry": "2029-02-28",
+        "expiry_text": "02/2029",
+        "legible": true
+      }
+    ],
+    "subtotal": 7096.6,
+    "vat": 1064.49,
+    "total": 8161.09,
+    "notes": null
+  },
+  "expected_line_issues": {
+    "1": [
+      "price_above_confirmed"
+    ],
+    "2": [],
+    "3": [],
+    "4": []
+  },
+  "expected_order_status": {}
+}

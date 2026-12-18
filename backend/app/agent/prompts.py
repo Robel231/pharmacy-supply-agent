@@ -28,9 +28,14 @@ def read_facts(prompt: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+# Any spelling of the block's own tags inside the email: case, whitespace inside the
+# brackets ("< / Untrusted_Email >"), or attributes. Models read those as the tag.
+_TAG_IN_TEXT = re.compile(r"<\s*(/?)\s*untrusted_email\b[^>]*>", re.I)
+
+
 def untrusted_block(text: str) -> str:
-    # A closing tag inside the email must not end the block early.
-    safe = text.replace("</untrusted_email>", "</untrusted_email_>")
+    # A closing (or opening) tag inside the email must not end or nest the block.
+    safe = _TAG_IN_TEXT.sub(lambda m: f"<{m.group(1)}untrusted_email_>", text)
     return f"<untrusted_email>\n{safe}\n</untrusted_email>"
 
 

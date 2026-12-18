@@ -235,7 +235,14 @@ def build_products(rng: random.Random, limit: int | None = None) -> list[GenProd
             markup = rng.uniform(1.22, 1.42)
             price = round(v.price_etb * 100)
             cost = round(price / markup)
-            name = f"{g.name} {v.strength} {v.form}"
+            # Skip the form when the name or strength already says it ("Calamine
+            # lotion", "500 mg pessary", "Condoms (male) pack of 3").
+            said = f"{g.name} {v.strength}".lower()
+            name = (
+                f"{g.name} {v.strength}"
+                if v.form.lower() in said
+                else f"{g.name} {v.strength} {v.form}"
+            )
             aliases = tuple(
                 {f"{b} {v.strength}" for b in g.brands}
                 | {f"{a} {v.strength}" for a in EXTRA_ALIASES.get(g.name, ())}

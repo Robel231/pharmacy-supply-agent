@@ -456,11 +456,14 @@ class SendPOHandler:
         }
         paid = last_paid_unit_price(ctx.session, po.supplier_id, products)
         rises: list[tuple[str, float]] = []
+        drops: list[tuple[str, float]] = []
         for ln in lines:
             ref = paid.get(ln.product_id)
             unit = ln.price_per_pack / ln.pack_size
             if ref and unit > ref:
                 rises.append((products[ln.product_id].name, round(pct_above(unit, ref), 1)))
+            elif ref and unit < ref:
+                drops.append((products[ln.product_id].name, round((ref - unit) / ref * 100, 1)))
         return ActionFacts(
             kind="send_po",
             value=po.total_value,
@@ -473,6 +476,7 @@ class SendPOHandler:
                 if products[ln.product_id].is_controlled
             ),
             price_rises=tuple(rises),
+            price_drops=tuple(drops),
             below_supplier_minimum=po.total_value < supplier.min_order_value,
         )
 

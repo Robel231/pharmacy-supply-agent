@@ -18,6 +18,10 @@ Hard rules (every autonomy level):
 - controlled substances always need a person's approval;
 - a price more than `price_rise_approval_pct` above the best recent price needs
   approval;
+- a price `price_drop_approval_pct` or more *below* the best recent price needs
+  approval too: a per-tablet price read as a per-box price (or the reverse) looks
+  like a bargain, and a too-good price in a supplier's email is the cheapest way for
+  a bad email to trigger an order;
 - write-offs, returns and claims always need approval (they give up money or open a
   dispute);
 - quarantining a recalled lot always runs at once: it only blocks stock, is
@@ -62,6 +66,7 @@ class PolicySettings:
     auto_order_value_limit: int  # santim
     price_rise_approval_pct: float
     counter_offer_max_rounds: int
+    price_drop_approval_pct: float = 35.0
 
 
 @dataclass(frozen=True)
@@ -78,6 +83,8 @@ class ActionFacts:
     controlled_products: tuple[str, ...] = ()
     # (product label, % above the best recent price per unit), for rises only.
     price_rises: tuple[tuple[str, float], ...] = ()
+    # (product label, % below the best recent price per unit), for drops only.
+    price_drops: tuple[tuple[str, float], ...] = ()
     quarantined_lots: tuple[str, ...] = ()
     counter_round: int = 0
     mentions_other_supplier: bool = False
@@ -143,6 +150,15 @@ def evaluate(facts: ActionFacts, s: PolicySettings) -> PolicyResult:
                     "price_rise",
                     f"{label} costs {pct:.1f}% more than the best recent price "
                     f"(limit {s.price_rise_approval_pct:g}%)",
+                    "needs_approval",
+                )
+        for label, pct in facts.price_drops:
+            if pct >= s.price_drop_approval_pct:
+                add(
+                    "price_drop",
+                    f"{label} costs {pct:.1f}% less than the best recent price "
+                    f"(limit {s.price_drop_approval_pct:g}%): check the unit (per tablet "
+                    "or per box) before ordering",
                     "needs_approval",
                 )
         if facts.below_supplier_minimum:

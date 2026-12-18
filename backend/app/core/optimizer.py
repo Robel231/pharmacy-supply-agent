@@ -11,8 +11,10 @@ A line is one product p at one branch b. Ending the plan at stock level L is wor
 
 D is demand over the protection period (lead time + review period, from the
 forecast's mean and standard deviation; negative binomial or Poisson for small means,
-normal otherwise), m = price − c_ref the unit margin over the line's cheapest unit
-cost c_ref, w the essential-medicine weight, so w·m·S(L) is the margin of the sales
+normal otherwise), m = price − c_ref the unit margin over the line's cheapest
+obtainable unit cost c_ref (tiers whose minimum lot fits the shelf-life cap; a price
+the line can never buy at must not make every usable offer look overpriced), w the
+essential-medicine weight, so w·m·S(L) is the margin of the sales
 the stock can serve. E[(D − L)+] is the loss function (the normal loss function for
 large means). Stock left after the period is not lost: it carries over at cost and
 sells later, so instead of a salvage loss it pays for the time it waits. Stock sells
@@ -24,11 +26,13 @@ and cheap for fast movers. f is concave: E[(D − L)+] and L² are convex.
 Stage 1: transfers (MILP, OR-Tools' SCIP through pywraplp)
 -----------------------------------------------------------
     x[c] ∈ ℤ≥0     units moved by transfer candidate c (from rebalance.py)
-    t[c] ∈ {0,1}   c happens (only when it has a fixed cost per transfer)
+    t[c] ∈ {0,1}   c happens (when it has a fixed cost per transfer or a minimum size)
     max  Σ_lines f(L) − Σ_c (handling_c − rescued_c) · x[c] − Σ_c fixed_c · t[c]
     L = position + Σ_{c into b} x[c] − Σ_{c out of b, excess} x[c]
     Σ x over one source ≤ what it holds above its own target (or will expire unsold
-    there), each x[c] ≤ the destination's need, x[c] ≤ max · t[c].
+    there), each x[c] ≤ the destination's need, min_c · t[c] ≤ x[c] ≤ max_c · t[c]
+    (rebalance.py sets [min_c, max_c] to the sizes whose avoided lost margin at the
+    destination pays for the move).
 f enters through its chords at breakpoints on demand quantiles: since f is concave
 the chord slopes decrease, so a maximising solver fills the segments in order and no
 binaries are needed. A transfer out of an overstocked branch lowers that branch's H,
@@ -51,6 +55,24 @@ long (see `_candidate_packs`). Every candidate's value is exact:
     min order      z_k ≤ o[s,b];  Σ_{k ∈ (s,b)} cost_k z_k ≥ MOV_s · o[s,b]
     shelf life     units_k ≤ d̄·(shelf_s − sell margin) − L₀ (built into the candidates;
                    offers whose cap is below the MOQ are dropped)
+
+Minimum lots on slow lines. f charges a level L its holding until it sells out, but
+credits only the sales inside the protection period. When an offer's minimum lot
+q = MOQ·pack takes longer than that to sell (a pack of 100 on a line selling one a
+day), the pharmacy holds that lot whenever it buys it: its sell-through holding is
+the price of stocking the line at all, not of buying *this week*. What buying now
+costs over waiting is holding the lot for longer, about
+c_ref·r/365 · q · max(cover days, days until the stock on hand falls to the cover
+need). So each option gets the credit
+
+    λ_s = max(0, H(L₀ + q) − H(L₀) − c_ref·r/365 · q · shift days)
+
+added to every one of its candidates (zero for any lot that sells within the period,
+so fast lines are unchanged; units above the minimum lot still pay full holding). An
+offer whose minimum lot cannot pay for its own holding over its life,
+q·(w·m − premium − e_s) ≤ H(q), is excluded as `moq_exceeds_need`. Without the
+credit, a lumpy line is not bought until its shelf is empty, and runs out during
+the lead time (found by the backtest, see `core.backtest`).
 
 e_s is the expiry risk per unit (c_ref · P(the marginal unit is unsold at the
 supplier's guaranteed expiry less the sell margin)); risk_s the supplier risk cost
@@ -161,6 +183,8 @@ class TransferCandidate:
     kind: TransferKind = "excess"
     value_per_unit: int = 0  # santim: write-off avoided at the source (expiry rescue)
     fixed_cost: int = 0  # santim per transfer line: packing, paperwork, the trip
+    # Move nothing or at least this many (below it the move does not pay for itself).
+    min_units: int = 0
 
 
 @dataclass(frozen=True)
@@ -322,6 +346,7 @@ class _Option:
     headroom: int  # units allowed by the shelf-life cap
     risk_cost: float
     expiry_risk_unit: float
+    lot_credit: float = 0.0  # λ_s: see "Minimum lots on slow lines" in the module docstring
     candidates: list[_Candidate] = field(default_factory=list)
 
 
@@ -337,8 +362,25 @@ class _Candidate:
     option: _Option = field(repr=False)
 
 
+def _obtainable_unit_prices(
+    d: LineDemand, offers: Sequence[SupplierOffer], cfg: PlanConfig
+) -> list[float]:
+    """Unit prices of the tiers this line can actually buy: the tier's minimum lot fits
+    under the offer's shelf-life cap. A deep tier or a large-MOQ offer the line can
+    never use must not set its reference cost, or every usable offer would be charged
+    a premium over a price that is out of reach. All tiers if none fits."""
+    out: list[float] = []
+    for o in offers:
+        sellable = o.shelf_life_days - cfg.min_sell_margin_days
+        cap = math.floor(d.daily_mean * max(0.0, sellable)) - d.position
+        for t in o.tiers:
+            if max(t.min_packs, o.moq_packs) * o.pack_size <= cap:
+                out.append(t.price_per_pack / o.pack_size)
+    return out or [t.price_per_pack / o.pack_size for o in offers for t in o.tiers]
+
+
 def _line_economics(d: LineDemand, offers: Sequence[SupplierOffer], cfg: PlanConfig) -> _Line:
-    unit_prices = [t.price_per_pack / o.pack_size for o in offers for t in o.tiers]
+    unit_prices = _obtainable_unit_prices(d, offers, cfg)
     c_ref = min([float(d.unit_cost), *unit_prices]) if unit_prices else float(d.unit_cost)
     weight = cfg.essential_weight if d.is_essential else 1.0
     margin = max(0.0, d.unit_price - c_ref)
@@ -553,7 +595,7 @@ def _plan_for(
         buy.chosen,
         prep.transfers,
         prep.moved,
-        {(c.product_id, c.to_branch) for c in prep.transfers},
+        {(c.product_id, c.to_branch) for c, u in zip(prep.transfers, prep.moved, strict=True) if u},
         prep.terms,
         config,
         status,
@@ -590,9 +632,11 @@ def _solve_transfers(
             t_out[(c.product_id, c.from_branch)].append(i)
         by_source[(c.product_id, c.from_branch, c.kind)].append(i)
         m.gain(x, c.value_per_unit - c.handling_cost_per_unit)
-        if c.fixed_cost > 0:
+        if c.fixed_cost > 0 or c.min_units > 0:
             z = m.bool_var(f"zt_{i}")
             m.row(-m.inf, 0, [(x, 1), (z, -c.max_units)])
+            if c.min_units > 0:
+                m.row(0, m.inf, [(x, 1), (z, -min(c.min_units, c.max_units))])
             m.gain(z, -c.fixed_cost)
     for idxs in by_source.values():
         cap = max(transfers[i].source_available for i in idxs)
@@ -686,6 +730,7 @@ class _BuyModel:
                         - (cost - line.c_ref * units)  # price premium over the cheapest
                         - opt.expiry_risk_unit * units
                         - opt.risk_cost
+                        + opt.lot_credit
                     )
                     if gain <= -cfg.filler_loss_max * cost:
                         continue  # not worth buying, not even to reach a minimum order
@@ -779,8 +824,11 @@ def _make_option(
         return "shelf_life_cap"
     need = max(useful_top - d.position, 1)
     packs_needed = math.ceil(need / o.pack_size)
-    if packs_needed < o.moq_packs and o.moq_packs * o.pack_size > 3 * need:
-        return "moq_exceeds_need"  # the minimum order is far beyond anything that could sell
+    expiry_unit = _expiry_risk_per_unit(line, o, sellable)
+    lot = o.moq_packs * o.pack_size
+    premium = max(0.0, o.tiers[0].price_per_pack / o.pack_size - line.c_ref)
+    if lot * (line.wm - premium - expiry_unit) <= line.hold_coef * lot * lot:
+        return "moq_exceeds_need"  # the minimum lot never earns back its own holding
     top_tier_min = max(t.min_packs for t in o.tiers)
     ub = min(max_packs_shelf, max(o.moq_packs, packs_needed, top_tier_min))
     return _Option(
@@ -789,8 +837,21 @@ def _make_option(
         max_packs=ub,
         headroom=headroom,
         risk_cost=_risk_cost(line, o, fastest_lt),
-        expiry_risk_unit=_expiry_risk_per_unit(line, o, sellable),
+        expiry_risk_unit=expiry_unit,
+        lot_credit=_lot_credit(line, lot),
     )
+
+
+def _lot_credit(line: _Line, lot: int) -> float:
+    """λ for a minimum lot (module docstring): the lot's holding until it sells out,
+    less the cost of holding it longer for buying now rather than when it is needed."""
+    d = line.d
+    rate = max(d.daily_mean, 0.01)
+    unit_day = line.hold_coef * 2.0 * rate  # c_ref·r/365
+    shift_days = max(d.cover_days, (d.position - d.cover_mean) / rate)
+    l0 = d.position
+    lot_hold = line.hold_coef * ((l0 + lot) ** 2 - l0**2)
+    return max(0.0, lot_hold - unit_day * lot * shift_days)
 
 
 _GRID_Z = (-1.0, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0)
@@ -1075,6 +1136,7 @@ def _deferred(line: _Line, remaining: int, has_transfer_in: bool) -> DeferredLin
             - (price - line.c_ref * o.pack_size) * packs
             - opt.expiry_risk_unit * packs * o.pack_size
             - opt.risk_cost
+            + opt.lot_credit
         )
         per_birr = gain / (cost / 100) if cost > 0 else 0.0
         if best is None or per_birr > best[0]:

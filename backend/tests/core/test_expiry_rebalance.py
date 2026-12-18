@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.core.expiry import BatchInfo, DailyDemand, assess_batches
-from app.core.rebalance import AtRiskStock, BranchStock, transfer_candidates
+from app.core.rebalance import AtRiskStock, BranchStock, avoided_margin, transfer_candidates
 
 TODAY = date(2026, 12, 18)
 
@@ -118,8 +118,12 @@ def test_discount_not_offered_when_most_would_sell_anyway() -> None:
     assert "discount" not in [x.kind for x in a.actions]
 
 
-def stock(branch: int, position: int, target: float, daily: float) -> BranchStock:
-    return BranchStock(1, branch, position, target, daily, math.sqrt(daily), 7000)
+def stock(
+    branch: int, position: int, target: float, daily: float, *, price: int = 10_000,
+    cost: int = 7000, cover: float = 10.0, product: int = 1,
+) -> BranchStock:  # fmt: skip
+    return BranchStock(product, branch, position, target, daily, math.sqrt(daily), cost, price,
+                       cover)  # fmt: skip
 
 
 def test_excess_transfers_only_from_stock_above_target() -> None:
@@ -154,3 +158,59 @@ def test_rescue_needs_time_left() -> None:
     rows = [stock(1, 30, 40, 0.2), stock(2, 0, 30, 3)]
     risk = [AtRiskStock(1, 1, units=20, days_left=1, unit_cost=7000)]
     assert [c for c in transfer_candidates(rows, risk) if c.kind == "expiry_rescue"] == []
+
+
+def test_rescue_never_into_a_branch_whose_own_batch_is_expiring() -> None:
+    """The backtest's oxytocin case: every branch holds far more than it sells. Branch
+    0's batch is long-dated but still more than it will sell; branch 1's own batch
+    expires in 84 days with 143 units it will not sell. Under FEFO branch 1 sells its
+    own batch first, so stock moved there is never sold: no rescue may go there."""
+    rows = [
+        stock(0, 41, 1, 0.04, product=221),
+        stock(1, 2, 1, 0.05, product=221),  # its 145 units minus 143 expected to expire
+        stock(2, 6, 1, 0.05, product=221),
+    ]
+    risk = [
+        AtRiskStock(221, 0, units=101, days_left=574, unit_cost=1871),
+        AtRiskStock(221, 1, units=143, days_left=84, unit_cost=1871),
+        AtRiskStock(221, 2, units=149, days_left=109, unit_cost=1871),
+    ]
+    rescues = [c for c in transfer_candidates(rows, risk) if c.kind == "expiry_rescue"]
+    assert rescues == []
+
+
+def test_rescue_capped_by_what_sells_after_the_destinations_own_stock() -> None:
+    """A destination with its own expiring units still takes what its demand leaves:
+    3 a day for 29 days is ~87 units; 60 of its own sell first, so ~27 remain."""
+    rows = [stock(1, 0, 10, 0.2), stock(2, 0, 30, 3)]
+    risk = [
+        AtRiskStock(1, 1, units=40, days_left=30, unit_cost=7000),
+        AtRiskStock(1, 2, units=60, days_left=10, unit_cost=7000),
+    ]
+    [c] = [c for c in transfer_candidates(rows, risk) if c.to_branch == 2]
+    assert c.kind == "expiry_rescue"
+    assert 20 <= c.max_units <= 30
+    # Without its own at-risk units in the way, it could take (nearly) all 40.
+    [free] = [c for c in transfer_candidates(rows, risk[:1]) if c.to_branch == 2]
+    assert free.max_units >= 38
+
+
+def test_balancing_transfer_only_when_avoided_margin_beats_its_cost() -> None:
+    # Low margin (5 ETB a unit) and a small need: 40 ETB fixed + 0.50 ETB a unit is
+    # more than the lost margin the move could avoid, so no candidate.
+    low = [stock(1, 100, 40, 2, price=7500), stock(2, 2, 8, 0.6, price=7500)]
+    assert transfer_candidates(low, handling_cost_per_unit=50, fixed_cost_per_transfer=4000) == []
+    # Same shelves at a 30 ETB margin: worth it, and the candidate's size range is
+    # exactly where the destination's avoided margin exceeds the cost.
+    high = [stock(1, 100, 40, 2), stock(2, 2, 8, 0.6)]
+    [c] = transfer_candidates(high, handling_cost_per_unit=50, fixed_cost_per_transfer=4000)
+    assert c.kind == "excess" and 1 <= c.min_units <= c.max_units <= 6
+    dst = high[1]
+    for u in (c.min_units, c.max_units):
+        assert avoided_margin(dst, u) > 4000 + 50 * u
+    if c.min_units > 1:
+        u = c.min_units - 1
+        assert avoided_margin(dst, u) <= 4000 + 50 * u
+    # Without a fixed cost even a one-unit move can pay.
+    [free] = transfer_candidates(high, handling_cost_per_unit=50, fixed_cost_per_transfer=0)
+    assert free.min_units == 1

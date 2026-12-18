@@ -1,0 +1,129 @@
+{
+  "scenario": "meridian_clean",
+  "receive_date": "2026-12-18",
+  "branch": "Bole",
+  "supplier": {
+    "key": 1,
+    "name": "Meridian Pharma Trading",
+    "persona": "reliable_pricey",
+    "min_shelf_life_days": 540
+  },
+  "purchase_order": {
+    "number": "PO-2026-0412",
+    "lines": [
+      {
+        "po_line_id": 1,
+        "product_key": 0,
+        "sku": "SP-0001",
+        "product_name": "Amoxicillin 250 mg capsule",
+        "packs": 2,
+        "pack_size": 10,
+        "qty_ordered": 20,
+        "price_per_pack": 28745,
+        "qty_confirmed": 20
+      },
+      {
+        "po_line_id": 2,
+        "product_key": 63,
+        "sku": "SP-0064",
+        "product_name": "Paracetamol 500 mg tablet",
+        "packs": 5,
+        "pack_size": 20,
+        "qty_ordered": 100,
+        "price_per_pack": 31804,
+        "qty_confirmed": 100
+      },
+      {
+        "po_line_id": 3,
+        "product_key": 112,
+        "sku": "SP-0113",
+        "product_name": "Metformin 500 mg tablet",
+        "packs": 4,
+        "pack_size": 10,
+        "qty_ordered": 40,
+        "price_per_pack": 28640,
+        "qty_confirmed": 40
+      },
+      {
+        "po_line_id": 4,
+        "product_key": 87,
+        "sku": "SP-0088",
+        "product_name": "Amlodipine 10 mg tablet",
+        "packs": 6,
+        "pack_size": 10,
+        "qty_ordered": 60,
+        "price_per_pack": 46665,
+        "qty_confirmed": 60
+      }
+    ]
+  },
+  "extraction": {
+    "supplier_name": "Meridian Pharma Trading",
+    "supplier_tin": "0001242486",
+    "invoice_number": "MPT/INV/26-03118",
+    "invoice_date": "2026-12-18",
+    "po_reference": "PO-2026-0412",
+    "currency": "ETB",
+    "lines": [
+      {
+        "line_no": 1,
+        "product_text": "Amoxicillin 250mg Caps BP 10x10",
+        "qty": 2,
+        "qty_unit": "pack",
+        "unit_price": 287.45,
+        "line_total": 574.9,
+        "lot": "MP255520C",
+        "expiry": "2029-02-28",
+        "expiry_text": "02/2029",
+        "legible": true
+      },
+      {
+        "line_no": 2,
+        "product_text": "Paracetamol 500mg Tab BP 20x10",
+        "qty": 5,
+        "qty_unit": "pack",
+        "unit_price": 318.04,
+        "line_total": 1590.2,
+        "lot": "MP261743K",
+        "expiry": "2028-10-31",
+        "expiry_text": "10/2028",
+        "legible": true
+      },
+      {
+        "line_no": 3,
+        "product_text": "Metformin 500mg Tab BP 10x10",
+        "qty": 4,
+        "qty_unit": "pack",
+        "unit_price": 286.4,
+        "line_total": 1145.6,
+        "lot": "MP255685F",
+        "expiry": "2029-05-31",
+        "expiry_text": "05/2029",
+        "legible": true
+      },
+      {
+        "line_no": 4,
+        "product_text": "Amlodipine 10mg Tab BP 10x10",
+        "qty": 6,
+        "qty_unit": "pack",
+        "unit_price": 466.65,
+        "line_total": 2799.9,
+        "lot": "MP261499D",
+        "expiry": "2028-09-30",
+        "expiry_text": "09/2028",
+        "legible": true
+      }
+    ],
+    "subtotal": 6110.6,
+    "vat": 916.59,
+    "total": 7027.19,
+    "notes": null
+  },
+  "expected_line_issues": {
+    "1": [],
+    "2": [],
+    "3": [],
+    "4": []
+  },
+  "expected_order_status": {}
+}
