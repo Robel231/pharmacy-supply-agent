@@ -68,20 +68,24 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Suspense>
         <AnonymousRedirect />
       </Suspense>
-      <div className="min-h-dvh">
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-sidebar lg:flex">
-          <div className="flex h-14 items-center px-4">
-            <Brand />
-          </div>
-          <div className="flex-1 overflow-y-auto px-2.5 py-3 scrollbar-thin">
-            <SidebarNav />
-          </div>
-          <div className="border-t px-4 py-3">
-            <ApiStatus />
+      <div className="flex min-h-dvh">
+        {/* The column stretches with the page (background and border run full height);
+            the nav inside sticks to the viewport. */}
+        <aside className="z-30 hidden w-60 shrink-0 border-r bg-sidebar lg:block">
+          <div className="sticky top-0 flex h-dvh flex-col">
+            <div className="flex h-14 items-center px-4">
+              <Brand />
+            </div>
+            <div className="flex-1 overflow-y-auto px-2.5 py-3 scrollbar-thin">
+              <SidebarNav />
+            </div>
+            <div className="border-t px-4 py-3">
+              <ApiStatus />
+            </div>
           </div>
         </aside>
 
-        <div className="flex min-h-dvh flex-col lg:pl-60">
+        <div className="flex min-h-dvh min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/75 sm:px-6 lg:px-8">
             <Brand compact className="lg:hidden" />
             <BranchSwitcher className="ml-1 lg:ml-0" />
