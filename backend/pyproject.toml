@@ -38,6 +38,7 @@ ignore = [
     "PLR0913", # optimisation/seed functions legitimately take many parameters
     "PLR0917",
     "N805",    # SQLAlchemy declared_attr takes `cls`
+    "C408",    # dict(key=value) rows read better than literals in loaders
     "PLR2004", # magic numbers are domain constants in the maths
     "PLR0912",
     "PLR0915",
@@ -49,6 +50,12 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["PLR2004", "S101"]
+# Tabular reference data: one product variant or supplier per line reads best.
+"app/seed/catalog.py" = ["E501", "N802"]
+"app/seed/calendar_data.py" = ["E501"]
+"app/seed/generator.py" = ["E501"]
+# A fixed-width text report: one printed row per source line reads best.
+"app/cli.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"

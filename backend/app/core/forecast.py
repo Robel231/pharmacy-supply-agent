@@ -25,9 +25,18 @@ sums with a Gamma–Poisson style prior centred on 1:
     factor = (Σ actual + κ) / (Σ expected + κ)
 
 κ is a prior weight in units of demand, so a factor estimated from a handful of units
-stays near 1 and one estimated from thousands of units is driven by the data. The
-weekday profile is renormalised to mean 1. Weekday and event factors are estimated
-alternately for three rounds.
+stays near the prior and one estimated from thousands of units is driven by the data.
+The weekday profile is renormalised to mean 1. Weekday and event factors are
+estimated alternately for three rounds.
+
+**Pooling.** `forecast_many` estimates the priors hierarchically: a first pass pools
+actual and expected demand over all series (per weekday within a group such as the
+branch, and per event key), and each series then shrinks toward those pooled factors,
+`factor = (Σ actual + κ·prior) / (Σ expected + κ)`. Slow lines, which are most of a
+pharmacy's catalogue, thereby inherit the chain-wide holiday and weekday pattern
+instead of a flat one. (The priors use all history, so the holdout WAPE is very
+slightly optimistic about the factors; the level and trend are strictly
+out-of-sample.)
 
 **Uncertainty.** Daily demand variance is modelled as `dispersion × mean` (Poisson has
 dispersion 1). The dispersion is the variance-to-mean ratio of genuine out-of-sample
@@ -51,7 +60,7 @@ forecasts zero.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
@@ -92,6 +101,15 @@ class SeriesInput:
     censored: Sequence[bool] | None = None
     events: Sequence[frozenset[str]] | None = None
     prior_daily_mean: float | None = None
+    group: str | None = None  # weekday-profile pooling group (e.g. the branch)
+
+
+@dataclass(frozen=True)
+class Priors:
+    """Pooled factors that each series' estimates shrink toward (instead of 1)."""
+
+    weekday: tuple[float, ...] = (1.0,) * 7
+    events: Mapping[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -100,7 +118,8 @@ class Forecast:
     start: date  # first forecast day
     mean: tuple[float, ...]
     std: tuple[float, ...]
-    wape: float | None
+    wape: float | None  # daily WAPE on the holdout
+    wape_weekly: float | None  # WAPE of weekly totals on the holdout (what ordering feels)
     method: str  # "holt" | "fallback" | "zero"
     level: float
     trend: float
@@ -159,12 +178,14 @@ def forecast_series(
     series: SeriesInput,
     future_events: Sequence[frozenset[str]] | None = None,
     config: ForecastConfig | None = None,
+    priors: Priors | None = None,
 ) -> Forecast:
     """Fit the model to one series and forecast `config.horizon_days` days.
 
     `future_events[i]` lists the event keys active on forecast day `i` (missing days
     have none). Returns daily means and standard deviations plus diagnostics."""
     cfg = config or ForecastConfig()
+    pri = priors or Priors()
     y = np.asarray(series.sales, dtype=np.float64)
     n = len(y)
     censored = (
@@ -193,16 +214,24 @@ def forecast_series(
     dow = np.array([(series.start + timedelta(days=i)).weekday() for i in range(n)], dtype=int)
 
     wape: float | None = None
+    wape_weekly: float | None = None
     if n_valid - cfg.holdout_days >= cfg.min_history_days:
         cut = n - cfg.holdout_days
-        model_h = _fit(y[:cut], valid[:cut], dow[:cut], hist_events[:cut], cfg)
+        model_h = _fit(y[:cut], valid[:cut], dow[:cut], hist_events[:cut], cfg, pri)
         pred = _project(model_h, dow[cut:], hist_events[cut:])
-        actual = y[cut:][valid[cut:]]
+        ok = valid[cut:]
+        actual = np.where(ok, y[cut:], 0.0)
+        pred_ok = np.where(ok, pred, 0.0)
         denom = float(actual.sum())
         if denom > 0:
-            wape = float(np.abs(actual - pred[valid[cut:]]).sum() / denom)
+            wape = float(np.abs(actual - pred_ok).sum() / denom)
+            weeks = len(actual) // 7
+            wa = actual[: weeks * 7].reshape(weeks, 7).sum(axis=1)
+            wp = pred_ok[: weeks * 7].reshape(weeks, 7).sum(axis=1)
+            if wa.sum() > 0:
+                wape_weekly = float(np.abs(wa - wp).sum() / wa.sum())
 
-    model = _fit(y, valid, dow, hist_events, cfg)
+    model = _fit(y, valid, dow, hist_events, cfg, pri)
     mean = _project(model, fut_dow, fut_events[: cfg.horizon_days])
     std = np.sqrt(model.dispersion * mean)
     return Forecast(
@@ -211,6 +240,7 @@ def forecast_series(
         mean=tuple(float(v) for v in mean),
         std=tuple(float(v) for v in std),
         wape=wape,
+        wape_weekly=wape_weekly,
         method="holt",
         level=model.level,
         trend=model.trend,
@@ -225,12 +255,83 @@ def forecast_series(
 
 def forecast_many(
     inputs: Sequence[SeriesInput],
-    future_events: dict[str, Sequence[frozenset[str]]] | None = None,
+    future_events: Mapping[str, Sequence[frozenset[str]]] | None = None,
     config: ForecastConfig | None = None,
+    pool: bool = True,
 ) -> dict[str, Forecast]:
-    """Forecast every series; `future_events` is keyed by series key."""
+    """Forecast every series; `future_events` is keyed by series key.
+
+    With `pool`, factors are estimated hierarchically: a first pass sums, over all
+    series, actual and expected demand on each weekday (per `group`) and on each event
+    key; the pooled ratios become the priors each series shrinks toward. A slow line
+    that sold a handful of units around three holidays then borrows the chain-wide
+    holiday effect instead of assuming none."""
+    cfg = config or ForecastConfig()
     fe = future_events or {}
-    return {s.key: forecast_series(s, fe.get(s.key), config) for s in inputs}
+    priors_by_group: dict[str | None, Priors] = {}
+    if pool:
+        wd_num: dict[str | None, FloatArray] = {}
+        wd_den: dict[str | None, FloatArray] = {}
+        ev_num: dict[str, float] = {}
+        ev_den: dict[str, float] = {}
+        for s in inputs:
+            sums = _first_pass_sums(s, cfg)
+            if sums is None:
+                continue
+            (wn, wd), evs = sums
+            wd_num[s.group] = wd_num.get(s.group, np.zeros(7)) + wn
+            wd_den[s.group] = wd_den.get(s.group, np.zeros(7)) + wd
+            for k, (num, den) in evs.items():
+                ev_num[k] = ev_num.get(k, 0.0) + num
+                ev_den[k] = ev_den.get(k, 0.0) + den
+        events = {k: ev_num[k] / ev_den[k] for k in ev_num if ev_den[k] > 0}
+        for g, wd_n in wd_num.items():
+            wd_d = wd_den[g]
+            prof = np.divide(wd_n, wd_d, out=np.ones(7), where=wd_d > 0)
+            prof = prof / prof.mean()
+            priors_by_group[g] = Priors(tuple(float(x) for x in prof), events)
+        priors_by_group.setdefault(None, Priors((1.0,) * 7, events))
+    return {
+        s.key: forecast_series(
+            s, fe.get(s.key), cfg, priors_by_group.get(s.group, priors_by_group.get(None))
+        )
+        for s in inputs
+    }
+
+
+def _first_pass_sums(
+    series: SeriesInput, cfg: ForecastConfig
+) -> tuple[tuple[FloatArray, FloatArray], dict[str, tuple[float, float]]] | None:
+    """Actual and baseline-expected demand per weekday (non-event days) and per event
+    key, from a local baseline that excludes event days. Used for pooling."""
+    y = np.asarray(series.sales, dtype=np.float64)
+    n = len(y)
+    valid = (
+        ~np.asarray(series.censored, dtype=np.bool_)
+        if series.censored is not None
+        else np.ones(n, dtype=np.bool_)
+    )
+    if int(valid.sum()) < cfg.min_history_days or float(y[valid].sum()) <= 0:
+        return None
+    events = list(series.events) if series.events is not None else [NO_EVENTS] * n
+    dow = np.array([(series.start + timedelta(days=i)).weekday() for i in range(n)], dtype=int)
+    has_event = np.array([bool(ev) for ev in events], dtype=np.bool_)
+    baseline = _local_baseline(y, valid & ~has_event, valid, cfg.baseline_halfwindow)
+    wd_num = np.zeros(7)
+    wd_den = np.zeros(7)
+    plain = valid & ~has_event
+    np.add.at(wd_num, dow[plain], y[plain])
+    np.add.at(wd_den, dow[plain], baseline[plain])
+    weekday = np.divide(wd_num, wd_den, out=np.ones(7), where=wd_den > 0)
+    weekday = weekday / weekday.mean() if weekday.mean() > 0 else np.ones(7)
+    out: dict[str, tuple[float, float]] = {}
+    for i, ev in enumerate(events):
+        if not valid[i]:
+            continue
+        for k in ev:
+            num, den = out.get(k, (0.0, 0.0))
+            out[k] = (num + float(y[i]), den + float(baseline[i] * weekday[dow[i]]))
+    return (wd_num, wd_den), out
 
 
 # --------------------------------------------------------------------------- fitting
@@ -242,13 +343,15 @@ def _fit(
     dow: npt.NDArray[np.int_],
     events: Sequence[frozenset[str]],
     cfg: ForecastConfig,
+    priors: Priors,
 ) -> _Model:
     n = len(y)
     keys = sorted({k for ev in events for k in ev})
     has_event = np.array([bool(ev) for ev in events], dtype=np.bool_)
     key_masks = {k: np.array([k in ev for ev in events], dtype=np.bool_) & valid for k in keys}
-    weekday = np.ones(7)
-    mult = dict.fromkeys(keys, 1.0)
+    wd_prior = np.asarray(priors.weekday, dtype=np.float64)
+    weekday = wd_prior.copy()
+    mult = {k: float(priors.events.get(k, 1.0)) for k in keys}
 
     for rnd in range(cfg.rounds):
         ev_factor = _event_factor(events, mult)
@@ -263,7 +366,7 @@ def _fit(
         raw = np.ones(7)
         for d in range(7):
             sel = valid & ~has_event & (dow == d)
-            raw[d] = (y[sel].sum() + cfg.weekday_prior_units) / (
+            raw[d] = (y[sel].sum() + cfg.weekday_prior_units * wd_prior[d]) / (
                 expected_no_wd[sel].sum() + cfg.weekday_prior_units
             )
         weekday = raw / raw.mean()
@@ -273,8 +376,9 @@ def _fit(
             sel = key_masks[k]
             others = _event_factor(events, mult, exclude=k)
             expected = baseline * weekday[dow] * others
+            prior_k = float(priors.events.get(k, 1.0))
             mult[k] = float(
-                (y[sel].sum() + cfg.event_prior_units)
+                (y[sel].sum() + cfg.event_prior_units * prior_k)
                 / (expected[sel].sum() + cfg.event_prior_units)
             )
 
@@ -437,6 +541,7 @@ def _flat(
         mean=(rate,) * cfg.horizon_days,
         std=(std,) * cfg.horizon_days,
         wape=None,
+        wape_weekly=None,
         method=method,
         level=rate,
         trend=0.0,

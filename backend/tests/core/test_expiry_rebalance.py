@@ -131,7 +131,7 @@ def test_excess_transfers_only_from_stock_above_target() -> None:
     from1 = next(c for c in excess if c.from_branch == 1 and c.to_branch == 2)
     assert from1.source_available == 60
     assert from1.max_units == 45  # destination need
-    assert from1.value_per_unit > 0
+    assert from1.value_per_unit == 0  # the optimiser values relief via the source's holding cost
     # Nothing goes to a branch already at or above target.
     assert all(c.to_branch == 2 for c in excess)
 

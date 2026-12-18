@@ -4,9 +4,8 @@ Two kinds:
 
 - **excess**: a branch may give only what it holds above its *own* target stock
   (order-up-to level), so a transfer never pushes the source below the level its
-  service target needs. The candidate's `value_per_unit` is the holding cost the
-  source avoids: those units would otherwise sit there for `excess / daily demand`
-  days (capped at a year), costing `unit_cost · annual rate · days / 365`.
+  service target needs. Its `value_per_unit` is 0: the optimiser already values the
+  relief through the source branch's holding cost, which falls as its stock falls.
 - **expiry_rescue**: units a branch is expected *not* to sell before expiry (from
   `core.expiry`) can go to a branch that will sell them in time. They are already
   excluded from the source's usable stock, so moving them costs the source nothing;
@@ -61,7 +60,7 @@ def transfer_candidates(
     stock: Sequence[BranchStock],
     at_risk: Sequence[AtRiskStock] = (),
     handling_cost_per_unit: int = 50,
-    holding_rate_annual: float = 0.25,
+    fixed_cost_per_transfer: int = 0,
     transit_days: int = 1,
     min_units: int = 1,
 ) -> list[TransferCandidate]:
@@ -76,8 +75,6 @@ def transfer_candidates(
             excess = excess_units(src)
             if excess < min_units:
                 continue
-            days_held = min(365.0, excess / src.daily_mean) if src.daily_mean > 0 else 365.0
-            value = round(src.unit_cost * holding_rate_annual * days_held / 365.0)
             for dst in rows:
                 need = need_units(dst)
                 if dst.branch_id == src.branch_id or need < min_units:
@@ -91,7 +88,8 @@ def transfer_candidates(
                         source_available=excess,
                         handling_cost_per_unit=handling_cost_per_unit,
                         kind="excess",
-                        value_per_unit=value,
+                        value_per_unit=0,
+                        fixed_cost=fixed_cost_per_transfer,
                     )
                 )
 
@@ -125,6 +123,7 @@ def transfer_candidates(
                     handling_cost_per_unit=handling_cost_per_unit,
                     kind="expiry_rescue",
                     value_per_unit=round(risk.unit_cost * min(1.0, p_sold)),
+                    fixed_cost=fixed_cost_per_transfer,
                 )
             )
     return out
