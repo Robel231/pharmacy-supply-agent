@@ -26,11 +26,13 @@ and cheap for fast movers. f is concave: E[(D − L)+] and L² are convex.
 Stage 1: transfers (MILP, OR-Tools' SCIP through pywraplp)
 -----------------------------------------------------------
     x[c] ∈ ℤ≥0     units moved by transfer candidate c (from rebalance.py)
-    t[c] ∈ {0,1}   c happens (only when it has a fixed cost per transfer)
+    t[c] ∈ {0,1}   c happens (when it has a fixed cost per transfer or a minimum size)
     max  Σ_lines f(L) − Σ_c (handling_c − rescued_c) · x[c] − Σ_c fixed_c · t[c]
     L = position + Σ_{c into b} x[c] − Σ_{c out of b, excess} x[c]
     Σ x over one source ≤ what it holds above its own target (or will expire unsold
-    there), each x[c] ≤ the destination's need, x[c] ≤ max · t[c].
+    there), each x[c] ≤ the destination's need, min_c · t[c] ≤ x[c] ≤ max_c · t[c]
+    (rebalance.py sets [min_c, max_c] to the sizes whose avoided lost margin at the
+    destination pays for the move).
 f enters through its chords at breakpoints on demand quantiles: since f is concave
 the chord slopes decrease, so a maximising solver fills the segments in order and no
 binaries are needed. A transfer out of an overstocked branch lowers that branch's H,
@@ -181,6 +183,8 @@ class TransferCandidate:
     kind: TransferKind = "excess"
     value_per_unit: int = 0  # santim: write-off avoided at the source (expiry rescue)
     fixed_cost: int = 0  # santim per transfer line: packing, paperwork, the trip
+    # Move nothing or at least this many (below it the move does not pay for itself).
+    min_units: int = 0
 
 
 @dataclass(frozen=True)
@@ -628,9 +632,11 @@ def _solve_transfers(
             t_out[(c.product_id, c.from_branch)].append(i)
         by_source[(c.product_id, c.from_branch, c.kind)].append(i)
         m.gain(x, c.value_per_unit - c.handling_cost_per_unit)
-        if c.fixed_cost > 0:
+        if c.fixed_cost > 0 or c.min_units > 0:
             z = m.bool_var(f"zt_{i}")
             m.row(-m.inf, 0, [(x, 1), (z, -c.max_units)])
+            if c.min_units > 0:
+                m.row(0, m.inf, [(x, 1), (z, -min(c.min_units, c.max_units))])
             m.gain(z, -c.fixed_cost)
     for idxs in by_source.values():
         cap = max(transfers[i].source_available for i in idxs)

@@ -399,7 +399,17 @@ def load_inputs(
             )
         )
         branch_stock.append(
-            BranchStock(pid, bid, position, pol.target_stock, d_bar, fc.daily_std, p.unit_cost)
+            BranchStock(
+                pid,
+                bid,
+                position,
+                pol.target_stock,
+                d_bar,
+                fc.daily_std,
+                p.unit_cost,
+                p.unit_price,
+                cover,
+            )
         )
         if expiring >= 1 and key in risk_days:
             at_risk.append(AtRiskStock(pid, bid, expiring, risk_days[key], p.unit_cost))
