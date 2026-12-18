@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { PageBody, PageHeader, Panel } from "@/components/page";
-import { PendingEndpoint } from "@/components/states";
+import { PageBody, PageHeader } from "@/components/page";
+import { ApprovalsView } from "./approvals-view";
 
 export const metadata: Metadata = { title: "Approvals" };
 
@@ -9,14 +9,9 @@ export default function ApprovalsPage() {
     <PageBody className="max-w-4xl">
       <PageHeader
         title="Approvals"
-        description="Actions the policy engine held for a decision: orders, quotes, counter-offers, transfers, claims and write-offs. Each card says why the agent wants it and why policy held it."
+        description="Actions the policy engine held for a decision. Open “Why” for the agent's reasoning, the policy rules that held it, and the message it would send."
       />
-      <Panel flush>
-        <PendingEndpoint needs="actions">
-          Pending actions appear here as cards with approve and reject, once the backend serves{" "}
-          <span className="text-foreground">actions and approvals</span>.
-        </PendingEndpoint>
-      </Panel>
+      <ApprovalsView />
     </PageBody>
   );
 }

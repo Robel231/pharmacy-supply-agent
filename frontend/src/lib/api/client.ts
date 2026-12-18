@@ -10,8 +10,10 @@ import type { paths } from "./schema";
 export const UNAUTHORIZED_EVENT = "psa:unauthorized";
 
 const authMiddleware: Middleware = {
-  onResponse({ response }) {
-    if (response.status === 401 && typeof window !== "undefined") {
+  onResponse({ request, response }) {
+    // auth routes answer 401 as part of their contract; the session query handles those
+    const authRoute = new URL(request.url, "http://x").pathname.startsWith("/api/v1/auth/");
+    if (response.status === 401 && !authRoute && typeof window !== "undefined") {
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
     return response;

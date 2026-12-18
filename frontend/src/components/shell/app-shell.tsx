@@ -1,7 +1,8 @@
 "use client";
 
 import { CloudOff, KeyRound, RotateCw } from "lucide-react";
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useMemo, type ReactNode } from "react";
+import { useBranchesFromPlan } from "@/lib/api/queries";
 import { Button } from "@/components/ui/button";
 import { useRequireSession, useSession } from "@/lib/auth/session";
 import { BranchProvider, type Branch } from "@/lib/branch";
@@ -12,7 +13,6 @@ import { MobileTabBar } from "./mobile-nav";
 import { SidebarNav } from "./sidebar-nav";
 import { UserMenu } from "./user-menu";
 
-// Filled from GET /api/v1/branches once the API serves it (see lib/api/expected.ts).
 const NO_BRANCHES: Branch[] = [];
 
 /** Sends anonymous visitors to /login. Reads the pathname, so it sits behind Suspense. */
@@ -55,10 +55,16 @@ function SessionBanner() {
  * and account menu, and a bottom tab bar on phones.
  */
 export function AppShell({ children }: { children: ReactNode }) {
-  const { status } = useSession();
+  const { status, user } = useSession();
+  const fromPlan = useBranchesFromPlan(status === "authenticated");
+  const branches = useMemo(() => {
+    if (fromPlan.length) return fromPlan;
+    // staff: at least their own branch, from the session
+    return user?.branch_id != null && user.branch_name ? [{ id: user.branch_id, name: user.branch_name }] : NO_BRANCHES;
+  }, [fromPlan, user]);
 
   return (
-    <BranchProvider branches={NO_BRANCHES}>
+    <BranchProvider branches={branches}>
       <Suspense>
         <AnonymousRedirect />
       </Suspense>

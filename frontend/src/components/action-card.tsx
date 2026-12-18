@@ -51,6 +51,8 @@ export interface ActionView {
   facts?: { label: string; value: string }[];
   createdAt: string;
   tokenCost?: { tokensIn: number; tokensOut: number } | null;
+  /** The message the action would send (email to a supplier), shown under "Why". */
+  preview?: { heading: string; body: string } | null;
 }
 
 export interface ActionCardProps {
@@ -62,6 +64,8 @@ export interface ActionCardProps {
   /** Owners decide; staff see the card read-only. */
   canDecide?: boolean;
   defaultOpen?: boolean;
+  /** Called when "Why" opens or closes, e.g. to load the audit trail lazily. */
+  onToggle?: (open: boolean) => void;
   className?: string;
 }
 
@@ -76,6 +80,7 @@ export function ActionCard({
   busy = null,
   canDecide = true,
   defaultOpen = false,
+  onToggle,
   className,
 }: ActionCardProps) {
   const [open, setOpen] = useState(defaultOpen);
@@ -123,7 +128,10 @@ export function ActionCard({
       <div className="border-t">
         <button
           type="button"
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            setOpen(!open);
+            onToggle?.(!open);
+          }}
           aria-expanded={open}
           className="flex w-full items-center gap-2 px-4 py-2 text-left text-xs text-muted-foreground hover:text-foreground"
         >
@@ -135,6 +143,16 @@ export function ActionCard({
         {open && (
           <div className="space-y-3 px-4 pb-4 text-[13px]">
             {action.why && <p className="leading-relaxed text-foreground/90">{action.why}</p>}
+            {action.preview && (
+              <details className="rounded-lg border">
+                <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-muted-foreground select-none hover:text-foreground">
+                  {action.preview.heading}
+                </summary>
+                <pre className="max-h-72 overflow-auto border-t px-3 py-2.5 font-sans text-xs leading-relaxed whitespace-pre-wrap scrollbar-thin">
+                  {action.preview.body}
+                </pre>
+              </details>
+            )}
             {action.facts && action.facts.length > 0 && (
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg bg-subtle p-3 text-xs sm:grid-cols-3">
                 {action.facts.map((f) => (
