@@ -14,7 +14,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { formatETB, formatNumber, formatRelative } from "@/lib/format";
+import { RelativeTime } from "@/components/relative-time";
+import { formatETB, formatNumber } from "@/lib/format";
 import {
   ACTION_KIND,
   ACTION_STATUS,
@@ -104,7 +105,7 @@ export function ActionCard({
             {action.value != null && (
               <span className="font-medium text-foreground tnum">{formatETB(action.value)}</span>
             )}
-            <time dateTime={action.createdAt}>{formatRelative(action.createdAt)}</time>
+            <RelativeTime value={action.createdAt} />
           </div>
         </div>
         {waiting && canDecide && (

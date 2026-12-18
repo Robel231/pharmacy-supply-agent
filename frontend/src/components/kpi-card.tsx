@@ -41,7 +41,7 @@ function Sparkline({ points }: { points: number[] }) {
   const d = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   const [lx, ly] = xy[xy.length - 1];
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden className="shrink-0 overflow-visible">
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden className="hidden shrink-0 overflow-visible sm:block">
       <path d={d} fill="none" stroke="var(--chart-ink-2)" strokeOpacity={0.55} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
       <circle cx={lx} cy={ly} r={2.5} fill="var(--series-1)" stroke="var(--card)" strokeWidth={1.5} />
     </svg>
@@ -59,7 +59,7 @@ export function KpiCard({ label, value, hint, delta, icon: Icon, tone, trend, lo
         : "text-critical-ink";
   const DeltaIcon = delta?.direction === "down" ? ArrowDownRight : ArrowUpRight;
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 shadow-xs", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-3.5 shadow-xs sm:p-4", className)}>
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
           {tone && <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TONE_DOT[tone])} />}
@@ -73,7 +73,7 @@ export function KpiCard({ label, value, hint, delta, icon: Icon, tone, trend, lo
         ) : (
           <span
             className={cn(
-              "truncate text-[22px] leading-7 font-semibold tracking-tight",
+              "truncate text-xl leading-7 font-semibold tracking-tight sm:text-[22px]",
               value === null && "text-muted-foreground/60",
             )}
             title={value === null ? "No data yet" : undefined}

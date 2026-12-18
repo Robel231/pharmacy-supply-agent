@@ -3,7 +3,6 @@
 import { CloudOff, KeyRound, RotateCw } from "lucide-react";
 import { Suspense, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useRequireSession, useSession } from "@/lib/auth/session";
 import { BranchProvider, type Branch } from "@/lib/branch";
 import { ApiStatus } from "./api-status";
@@ -57,7 +56,6 @@ function SessionBanner() {
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { status } = useSession();
-  const ready = status !== "loading" && status !== "anonymous";
 
   return (
     <BranchProvider branches={NO_BRANCHES}>
@@ -86,20 +84,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </header>
           <SessionBanner />
-          <main id="main" className="flex-1 pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0">
-            {ready ? (
-              children
-            ) : (
-              <div className="mx-auto w-full max-w-[1400px] space-y-4 px-4 py-6 sm:px-6 lg:px-8" aria-busy="true">
-                <Skeleton className="h-7 w-48" />
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  {Array.from({ length: 4 }, (_, i) => (
-                    <Skeleton key={i} className="h-24" />
-                  ))}
-                </div>
-                <Skeleton className="h-72" />
-              </div>
-            )}
+          {/* Always render the page: it is a static shell that owns its own data states.
+              Dropping it while the session loads would break instant navigation. */}
+          <main
+            id="main"
+            aria-busy={status === "loading" || undefined}
+            className="flex-1 pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0"
+          >
+            {children}
           </main>
         </div>
         <MobileTabBar />

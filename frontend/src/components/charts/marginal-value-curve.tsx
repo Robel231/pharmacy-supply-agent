@@ -132,11 +132,13 @@ export function MarginalValueCurve({
                 stroke="var(--chart-ink-2)"
                 strokeWidth={1.5}
                 strokeDasharray="6 4"
+                // second label row, so it never collides with the budget label
                 label={{
                   value: `Plan needs ${formatETBCompact(needed)}`,
-                  position: "insideTopRight",
+                  position: "insideTopLeft",
                   fill: "var(--chart-ink-2)",
                   fontSize: 11,
+                  dy: 15,
                 }}
               />
             )}
