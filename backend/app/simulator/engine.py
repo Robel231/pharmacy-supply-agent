@@ -162,7 +162,10 @@ def confirmation_facts(
     out = []
     for ln in lines:
         share = _rng(msg, ln.product_id).uniform(*persona.confirm_share)
-        confirmed = ln.packs if share >= 1.0 else min(ln.packs, math.floor(ln.packs * share))
+        if share >= 1.0:
+            confirmed = ln.packs
+        else:  # short, but at least one pack when more than one was ordered
+            confirmed = min(ln.packs - 1, max(1, math.floor(ln.packs * share)))
         out.append(
             {
                 "product": names[ln.product_id],

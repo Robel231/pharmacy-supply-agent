@@ -163,3 +163,18 @@ def test_nine_hundred_series_fit_quickly() -> None:
     elapsed = time.perf_counter() - t0
     assert len(out) == 900
     assert elapsed < 20.0, elapsed
+
+
+def test_pooled_weekday_with_no_sales_stays_finite() -> None:
+    """Pooling few series (a re-plan of one product) can see a weekday with no sales at
+    all; its factor is floored, so the fit never divides by zero."""
+    n = 120
+    sales = [0.0 if (START + timedelta(days=i)).weekday() == 6 else 4.0 for i in range(n)]
+    out = forecast_many(
+        [SeriesInput("a", START, sales, group="g"), SeriesInput("b", START, sales, group="g")]
+    )
+    for fc in out.values():
+        assert all(np.isfinite(fc.mean)) and all(np.isfinite(fc.std))
+        assert min(fc.weekday_profile) > 0
+        by_day = {(fc.start + timedelta(days=i)).weekday(): m for i, m in enumerate(fc.mean[:7])}
+        assert by_day[6] < 0.5 and min(v for d, v in by_day.items() if d != 6) > 2.5

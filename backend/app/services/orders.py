@@ -397,8 +397,9 @@ def sweep_timeouts(ctx: Ctx) -> list[str]:
     ):
         for t in due_timeouts(state_of(ctx, po), ctx.now, cfg):
             if t.event == "follow_up":
+                n = po.follow_up_count + 1
                 propose_follow_up(ctx, po)
-                done.append(f"{po.reference}: follow-up {po.follow_up_count + 1} proposed")
+                done.append(f"{po.reference}: follow-up {n} proposed")
             else:
                 record(ctx, po, t)
                 run_effects(ctx, po, t)
@@ -520,7 +521,9 @@ class FollowUpHandler:
             key=f"po:{po.id}:follow_up:{action.payload['n']}",
             thread_id=po.thread_id,
         )
-        transition(ctx, po, "follow_up")
+        # Record the transition but do not run its effect: the reminder email that
+        # effect asks for is the one just sent (running it would propose another).
+        record(ctx, po, apply(state_of(ctx, po), "follow_up", at=ctx.now))
         return ExecResult(
             f"reminder {action.payload['n']} for {po.reference} sent",
             details={"message_id": msg.message_id},
