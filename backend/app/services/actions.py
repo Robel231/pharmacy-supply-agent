@@ -73,6 +73,7 @@ def policy_settings(ctx: Ctx) -> PolicySettings:
         weekly_budget=s.weekly_budget,
         auto_order_value_limit=s.auto_order_value_limit,
         price_rise_approval_pct=s.price_rise_approval_pct,
+        price_drop_approval_pct=s.price_drop_approval_pct,
         counter_offer_max_rounds=s.counter_offer_max_rounds,
     )
 

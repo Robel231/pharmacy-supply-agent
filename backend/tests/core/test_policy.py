@@ -146,3 +146,26 @@ def test_every_decision_has_a_reason() -> None:
             r = evaluate(ActionFacts(kind=kind), settings(level))  # type: ignore[arg-type]
             assert r.reasons, (level, kind)
             assert all(x.message for x in r.reasons)
+
+
+@pytest.mark.parametrize("level", [0, 1, 2])
+def test_price_far_below_best_recent_needs_approval(level: int) -> None:
+    """A per-tablet price taken for a per-box price looks like a 90% bargain."""
+    r = evaluate(po(price_drops=(("Amoxicillin 500mg", 90.0),)), settings(level))
+    assert r.decision == "needs_approval"
+    assert "price_drop" in r.codes
+    assert "per tablet" in next(x.message for x in r.reasons if x.code == "price_drop")
+
+
+def test_price_drop_threshold_default_and_edge() -> None:
+    assert PolicySettings(2, 1, 1, 5.0, 2).price_drop_approval_pct == 35.0
+    # Below the limit: an ordinary discount, no reason; at the limit: approval.
+    assert evaluate(po(price_drops=(("Metformin", 20.0),)), settings(2)).decision == "auto"
+    assert "price_drop" in evaluate(po(price_drops=(("Metformin", 35.0),)), settings(2)).codes
+    stricter = settings(2, price_drop_approval_pct=15.0)
+    assert "price_drop" in evaluate(po(price_drops=(("Metformin", 20.0),)), stricter).codes
+
+
+def test_price_drop_only_applies_to_orders() -> None:
+    r = evaluate(ActionFacts(kind="follow_up", price_drops=(("Metformin", 80.0),)), settings(2))
+    assert "price_drop" not in r.codes

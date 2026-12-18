@@ -496,6 +496,7 @@ class SettingsOut(Model):
     auto_order_value_limit: int
     rfq_value_limit: int
     price_rise_approval_pct: float
+    price_drop_approval_pct: float
     counter_offer_threshold_pct: float
     counter_offer_max_rounds: int
     essential_weight: float
@@ -517,6 +518,7 @@ class SettingsIn(BaseModel):
     auto_order_value_limit: int | None = Field(default=None, ge=0)
     rfq_value_limit: int | None = Field(default=None, ge=0)
     price_rise_approval_pct: float | None = Field(default=None, ge=0, le=100)
+    price_drop_approval_pct: float | None = Field(default=None, ge=1, le=100)
     counter_offer_threshold_pct: float | None = Field(default=None, ge=0, le=100)
     counter_offer_max_rounds: int | None = Field(default=None, ge=0, le=5)
     essential_weight: float | None = Field(default=None, ge=1, le=5)
