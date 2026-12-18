@@ -86,3 +86,12 @@ Pages: login; dashboard (risk by branch, today's actions awaiting approval, cash
 2. Deploy: backend Dockerfile; Cloud Run config and a Render blueprint (`render.yaml`) as fallback; Cloud Scheduler / GitHub Actions cron for the three jobs; Vercel for the frontend; Neon. Scripts and a DEPLOY.md that a person can follow.
 3. README: problem, design summary, architecture diagram, how to run, how to demo, test/eval commands, screenshots.
 4. Demo script (`docs/demo.md`): the exact click path and commands for the recorded video, with simulator timings.
+
+---
+
+## Review notes on Phase 1 (fix in Phase 2)
+
+1. **Make the budget bind.** The seeded tenant's default weekly budget becomes 60,000 ETB (the plan needs about 111k), so the trade-off and the marginal value curve are visible. The UI and briefing later say "needs X, budget Y, here is what the next 10k buys".
+2. **Transfers must be operable.** 88 transfer lines a day is not something branch staff can pack. Group transfers into one transfer order per route (from_branch → to_branch, at most 6), drop lines protecting less than a configurable minimum (default 150 ETB) unless they are expiry rescues, and cap lines per route (default 25, highest value first). The transfer order is the action that gets approved and confirmed, not each line.
+3. **Login and worker under RLS.** Do the small privileged pieces you flagged (security-definer function for login lookup by email, and a worker path that sets `app.tenant_id` per job), with tests.
+4. Keep both numbers everywhere a plan is summarised: protected sales and protected margin, labelled clearly.
