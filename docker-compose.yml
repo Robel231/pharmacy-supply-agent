@@ -1,0 +1,25 @@
+# Local Postgres for development and tests.
+# One container, two databases: `pharmacy` (dev, seeded demo) and `pharmacy_test`
+# (integration tests; reset by the test suite). The restricted application role
+# `pharmacy_app` is created by `python -m app.dbsetup` (run by `make migrate`).
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: pharmacy-supply-db
+    environment:
+      POSTGRES_USER: pharmacy
+      POSTGRES_PASSWORD: pharmacy
+      POSTGRES_DB: pharmacy
+      TZ: UTC
+    ports:
+      - "127.0.0.1:5544:5432"
+    volumes:
+      - pharmacy-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pharmacy -d pharmacy"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pharmacy-db-data:

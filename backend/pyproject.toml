@@ -1,0 +1,80 @@
+[project]
+name = "pharmacy-supply-agent"
+version = "0.1.0"
+description = "AI procurement and inventory officer for a small pharmacy chain"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.14",
+    "fastapi>=0.115",
+    "google-genai>=1.0",
+    "httpx>=0.28",
+    "numpy>=2.1",
+    "ortools>=9.12",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "sqlalchemy>=2.0.36",
+    "uvicorn[standard]>=0.32",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "C4", "PL"]
+ignore = [
+    "PLR0913", # optimisation/seed functions legitimately take many parameters
+    "PLR0917",
+    "N805",    # SQLAlchemy declared_attr takes `cls`
+    "PLR2004", # magic numbers are domain constants in the maths
+    "PLR0912",
+    "PLR0915",
+    "PLR0911",
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR2004", "S101"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+files = ["app", "tests"]
+
+[[tool.mypy.overrides]]
+module = "app.core.*"
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["ortools.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "db: integration test against the real Postgres test database",
+]
