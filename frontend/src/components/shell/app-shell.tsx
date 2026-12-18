@@ -1,10 +1,10 @@
 "use client";
 
 import { CloudOff, KeyRound, RotateCw } from "lucide-react";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useRequireSession } from "@/lib/auth/session";
+import { useRequireSession, useSession } from "@/lib/auth/session";
 import { BranchProvider, type Branch } from "@/lib/branch";
 import { ApiStatus } from "./api-status";
 import { Brand } from "./brand";
@@ -16,8 +16,14 @@ import { UserMenu } from "./user-menu";
 // Filled from GET /api/v1/branches once the API serves it (see lib/api/expected.ts).
 const NO_BRANCHES: Branch[] = [];
 
+/** Sends anonymous visitors to /login. Reads the pathname, so it sits behind Suspense. */
+function AnonymousRedirect() {
+  useRequireSession();
+  return null;
+}
+
 function SessionBanner() {
-  const { status, refresh } = useRequireSession();
+  const { status, refresh } = useSession();
   if (status === "auth-unavailable") {
     return (
       <div className="flex items-start gap-2.5 border-b border-info/20 bg-info/8 px-4 py-2.5 text-xs text-info-ink sm:items-center lg:px-8">
@@ -50,11 +56,14 @@ function SessionBanner() {
  * and account menu, and a bottom tab bar on phones.
  */
 export function AppShell({ children }: { children: ReactNode }) {
-  const { status } = useRequireSession();
+  const { status } = useSession();
   const ready = status !== "loading" && status !== "anonymous";
 
   return (
     <BranchProvider branches={NO_BRANCHES}>
+      <Suspense>
+        <AnonymousRedirect />
+      </Suspense>
       <div className="min-h-dvh">
         <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-sidebar lg:flex">
           <div className="flex h-14 items-center px-4">

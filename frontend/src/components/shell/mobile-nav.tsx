@@ -3,7 +3,7 @@
 import { MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { isActive, MOBILE_PRIMARY, NAV_ITEMS } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -12,11 +12,24 @@ import { useVisibleNav } from "./sidebar-nav";
 
 /** Phone navigation: four tabs at the bottom, and "More" opens every page in a sheet. */
 export function MobileTabBar() {
-  const pathname = usePathname();
+  // the pathname is request data on dynamic routes: the highlight streams in behind Suspense
+  return (
+    <Suspense fallback={<TabBar pathname={null} />}>
+      <TabBarWithPath />
+    </Suspense>
+  );
+}
+
+function TabBarWithPath() {
+  return <TabBar pathname={usePathname()} />;
+}
+
+function TabBar({ pathname }: { pathname: string | null }) {
   const groups = useVisibleNav();
   const [open, setOpen] = useState(false);
   const primary = MOBILE_PRIMARY.map((href) => NAV_ITEMS.find((i) => i.href === href)!);
-  const moreActive = !primary.some((i) => isActive(i.href, pathname));
+  const on = (href: string) => pathname !== null && isActive(href, pathname);
+  const moreActive = pathname !== null && !primary.some((i) => on(i.href));
 
   const tab = "flex flex-1 flex-col items-center justify-center gap-0.5 pt-1.5 pb-1 text-[10.5px] font-medium";
   return (
@@ -27,7 +40,7 @@ export function MobileTabBar() {
       >
         <div className="flex h-14">
           {primary.map((item) => {
-            const active = isActive(item.href, pathname);
+            const active = on(item.href);
             const Icon = item.icon;
             return (
               <Link
@@ -65,7 +78,7 @@ export function MobileTabBar() {
                 <p className="px-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{g.label}</p>
                 {g.items.map((item) => {
                   const Icon = item.icon;
-                  const active = isActive(item.href, pathname);
+                  const active = on(item.href);
                   return (
                     <Link
                       key={item.href}

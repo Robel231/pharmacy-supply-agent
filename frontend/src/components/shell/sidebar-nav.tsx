@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Suspense } from "react";
 import { useSession } from "@/lib/auth/session";
 import { isActive, NAV, type NavGroup } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -13,8 +14,12 @@ export function useVisibleNav(): NavGroup[] {
   return NAV.map((g) => ({ ...g, items: g.items.filter((i) => !(staff && i.ownerOnly)) })).filter((g) => g.items.length);
 }
 
-export function SidebarNav({ onNavigate, className }: { onNavigate?: () => void; className?: string }) {
-  const pathname = usePathname();
+interface NavProps {
+  onNavigate?: () => void;
+  className?: string;
+}
+
+function NavList({ pathname, onNavigate, className }: NavProps & { pathname: string | null }) {
   const groups = useVisibleNav();
   return (
     <nav aria-label="Main" className={cn("space-y-5", className)}>
@@ -22,7 +27,7 @@ export function SidebarNav({ onNavigate, className }: { onNavigate?: () => void;
         <div key={g.label} className="space-y-0.5">
           <p className="px-2.5 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground/80 uppercase">{g.label}</p>
           {g.items.map((item) => {
-            const active = isActive(item.href, pathname);
+            const active = pathname !== null && isActive(item.href, pathname);
             const Icon = item.icon;
             return (
               <Link
@@ -48,5 +53,21 @@ export function SidebarNav({ onNavigate, className }: { onNavigate?: () => void;
         </div>
       ))}
     </nav>
+  );
+}
+
+function NavWithPath(props: NavProps) {
+  return <NavList {...props} pathname={usePathname()} />;
+}
+
+/**
+ * The pathname is request data on dynamic routes, so the active-item highlight streams
+ * in behind Suspense; the static shell shows the same nav without a highlight.
+ */
+export function SidebarNav(props: NavProps) {
+  return (
+    <Suspense fallback={<NavList {...props} pathname={null} />}>
+      <NavWithPath {...props} />
+    </Suspense>
   );
 }
