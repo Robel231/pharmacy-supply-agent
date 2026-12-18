@@ -184,3 +184,77 @@ How to read it:
 - **Small non-monotone protected sales:** at budgets where the plan is not budget-bound, protected sales can move by a few birr between curve points. The curve is monotone in the optimiser's objective, not in that derived figure.
 - **CI** has not been run on GitHub yet: nothing is pushed. Each step was run locally.
 - **No frontend yet** (Phase 4). The API has only `/healthz` (Phase 2 adds `/api/v1`).
+
+## Phase 3: recalls, receiving, expiry, backtest (done, wired; branch `phase3-core`, not pushed)
+
+Built on `phase3-core` (pure logic and adapters first, see `docs/phase3-core-notes.md` for
+the module-level details and decisions), then `dev` merged in (no conflicts) and wired.
+`make check` green on 19 Dec 2026: ruff, mypy (strict on `app/core`), pytest including the
+integration tests on `pharmacy_test`.
+
+### What is wired
+
+| Feature | Service | Endpoints (`/api/v1`) | Actions and policy |
+|---|---|---|---|
+| Recalls | `services/recalls.py`: openFDA enforcement poll (`adapters/fda.py`), match to catalogue and available batches (`core/recall_match.py`), `Recall` + `RecallMatch` rows | `GET /recalls` (with matched/quarantined counts), `GET /recalls/hits?recall_id=` (affected stock per branch: lot, qty, value, status), `POST /recalls/poll` (owner) | `quarantine` per matched batch: runs at once (hard rule); `return_to_supplier` per supplier: always needs approval. Medium-confidence matches are stored as open matches for review and never block stock. |
+| Nightly job | `job_handlers.nightly` now also polls openFDA for the last 14 days | `POST /internal/jobs/nightly` | as above |
+| Recall demo | `python -m app.demo.recall_prep [--tenant selam] [--live]` plants pantoprazole 40 mg batches with lot 26030140 (real recall D-0197-2027, FDA report date 2026-12-09), a look-alike "26O30140" and an unaffected lot, then runs the check. Offline by default (recorded openFDA answers). | | |
+| Receiving | `services/receiving.py`: photo → `ctx.llm.structured(purpose="receive_invoice", tier="agent", schema=ExtractedInvoice)` (no tools; vision on the agent model) → `core/three_way_match.py` against PO + confirmation | `POST /receiving/{po_id}/extract` (multipart `image`, PNG/JPEG/WebP ≤ 8 MB; books nothing), `POST /receiving/{po_id}/confirm` (form field `extraction`: the checked JSON) | Confirm books one batch per matched invoice line (printed lot and expiry, sold FEFO by the existing queries), records `qty_received`, moves the order to `received`, and drafts a `claim_email` action (always needs approval; sends the claim in the order's thread when approved). FakeLLM answers `receive_invoice` with the ground truth of the demo invoice whose bytes match. |
+| Expiry | `services/expiry_risk.py`: `core/expiry.py` on available batches, demand = last 56 days of sales | `GET /expiry/risk?horizon_days=` | Lists transfer / return / discount / write-off options with value and deadlines, and the supplier's return deadline (expiry − return window) and days left. |
+| Backtest | `services/backtest.py` over `core/backtest.py` | `GET /backtest?service_level=&weekly_budget=&products=&transfers=` | Prepared forecasts cached per (seed, end date, product count) in memory; results cached per parameter set (`cached: true`). |
+
+### Review fixes
+
+- **Price far below the best recent price needs approval** (`core/policy.py`, rule `price_drop`):
+  new tenant setting `price_drop_approval_pct`, default 35 (migration 0003, settings API). The
+  order handler now passes `price_drops` (% below the last paid unit price). This catches the
+  per-tablet vs per-box unit error and a too-good price planted in a supplier email.
+- **`untrusted_block`** escapes the block's opening and closing tags in any case and with any
+  whitespace or attributes inside the brackets (`tests/test_prompts.py`).
+
+### Backtest numbers (seed 42, 90 days to 2026-12-17, 40 products × 3 branches, budget = habit weekly cash 33,772 ETB)
+
+| | Habit baseline | Agent | Agent, no transfers |
+|---|---:|---:|---:|
+| Stockout days, A lines / all | 85 / 145 | 26 / 54 | 23 / 54 |
+| Lost sales (ETB) | 23,793 | 5,705 | 4,990 |
+| Fill rate | 96.4% | 98.7% | 98.8% |
+| Expired value (ETB) | 2,303 | 2,303 | 2,303 |
+| Average inventory (ETB) | 83,797 | 96,205 | 104,230 |
+| Transfer cost (ETB) | 0 | 4,906 | 0 |
+| Staff hours (stated assumptions) | 205.5 | 74.5 | 51.6 |
+| Net money vs baseline (ETB) | | −1,151 | +3,422 |
+
+At half the weekly cash the agent's net is +17,224 ETB (lost sales 207,502 → 131,594 ETB).
+Honest reading: large gains in availability and staff time; with ample cash the agent holds
+~15% more stock and its transfers do not pay for themselves in this window, so the money
+total is close to zero. The first backtest run lost to the baseline on slow lines; that led
+to two real optimizer fixes (phantom price premium from unobtainable tiers, and the holding
+of minimum lots on slow lines), described in `docs/phase3-core-notes.md`. The baseline was
+not touched.
+
+Timing: forecasts for a product set take ~3–4 s for 4–8 products and ~23 s for 40; a run
+takes ~2–3 s for 8 products and ~12 s for 40. The endpoint defaults to 12 products.
+
+### Known gaps
+
+- **The backtest runs on the seed generator's history** for the tenant's last sales day
+  (seed 42), not on the tenant's database rows. Correct for the demo tenant; a real
+  pharmacy needs a DB → `BacktestData` reader (the input type is already source-agnostic).
+- **`core/rebalance.py` proposes useless expiry-rescue transfers**: it moves long-dated
+  stock *into* a branch whose own batch is about to expire (seen with oxytocin). Destination
+  capacity should subtract the destination's own at-risk units. Not fixed (found late); it is
+  why the agent's transfers cost more than they save in the backtest.
+- **The return-to-supplier action** marks the recalled batches returned when approved but
+  does not email the supplier; the claim email after receiving does send.
+- **Receiving confirm** takes the extraction back from the client and re-runs the match;
+  there is no stored "receipt draft" row, and only lines with a matched product and a
+  printed expiry are booked (others stay for a person). Partial receipts of one order are
+  not modelled beyond `qty_received` on its lines (the order moves to `received`).
+- **The live Gemini vision path is untested here** (no API key in this work); tests use
+  FakeLLM with the generated ground truth.
+- **The recall poll** asks openFDA for every report in the window (one query), not per
+  ingredient; RxNorm is used only when a client is passed (the nightly job passes none, so
+  matching is by name, strength and form plus lot).
+- **Interactive backtest speed** beyond the reduced product set was not worked on.
+- **No frontend pages** for these endpoints yet (the web-app agent's side).
