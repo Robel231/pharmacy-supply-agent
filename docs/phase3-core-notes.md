@@ -65,47 +65,60 @@ stockout days vs 4). Tracing one line (an essential, cheap, pack of 100 selling
 Regression test: `test_slow_line_with_big_pack_is_bought_before_the_shelf_is_empty`.
 The baseline was not changed.
 
-### Numbers (seed 42, window 2026-09-19 → 2026-12-17, 40 products spread over the revenue ranking × 3 branches = 120 lines, budget = habit weekly cash 33,772 ETB)
+### Numbers (seed 42, window 2026-09-19 → 2026-12-17, 40 products spread over the revenue ranking × 3 branches = 120 lines)
 
-| Metric | Habit baseline | Agent | Agent, no transfers |
+The tables in `docs/PROGRESS.md` (Phase 3) are the current ones: deterministic runs
+(one CP-SAT worker) at the default budget (the habit weekly cash, 33,772 ETB) and at half
+of it, for the agent before and after the rebalance fix below, and without transfers.
+Summary at the default budget:
+
+| Metric | Habit baseline | Agent (after fix) | Agent, no transfers |
 |---|---:|---:|---:|
-| Stockout days, A lines | 85 | 26 | 23 |
-| Stockout days, all lines | 145 | 54 | 54 |
-| Lost sales (ETB, retail) | 23,793 | 5,705 | 4,990 |
-| Lost margin (ETB) | 5,822 | 1,302 | 1,141 |
-| Fill rate | 96.4% | 98.7% | 98.8% |
+| Stockout days, A lines / all | 85 / 145 | 27 / 51 | 15 / 42 |
+| Lost sales (ETB, retail) | 23,793 | 4,265 | 3,680 |
+| Fill rate | 96.4% | 99.0% | 99.1% |
 | Expired value (ETB) | 2,303 | 2,303 | 2,303 |
-| Average inventory (ETB at cost) | 83,797 | 96,205 | 104,230 |
-| Supplier orders / order lines | 216 / 349 | 185 / 414 | 183 / 414 |
-| Transfer lines / cost (ETB) | 0 / 0 | 114 / 4,906 | 0 / 0 |
-| Staff hours (stated assumptions) | 205.5 | 74.5 | 51.6 |
-| Net money vs baseline (ETB) | | −1,151 | +3,422 |
+| Average inventory (ETB at cost) | 83,797 | 98,254 | 105,354 |
+| Transfer lines / cost (ETB) | 0 / 0 | 69 / 2,934 | 0 / 0 |
+| Staff hours (stated assumptions) | 205.5 | 65.7 | 53.6 |
+| Net money vs baseline (ETB) | | +1,052 | +3,619 |
 
-Savings at the default settings: lost sales avoided 18,088 ETB, lost margin avoided
-4,520 ETB; inventory is 12,408 ETB *higher* (holding −765 ETB over 90 days);
-transfers cost 4,906 ETB; **net money −1,151 ETB**, staff hours saved 131. With
-transfers switched off (`BacktestParams(transfers=False)`) service is the same and
-**net money is +3,422 ETB**, staff hours saved 154: in this window the transfers do
-not pay for themselves (see the rebalance finding below).
+Before the fix the same deterministic run gave 112 transfer lines costing 4,822 ETB and a
+net of −1,148 ETB. At half the cash the agent nets +16,534 ETB after the fix (+17,142
+before, +20,183 without transfers); lost sales 207,502 (baseline) → 135,258 ETB.
+Expired value is the same in every arm: the only stock to expire in the window was 430
+units of oxytocin injection across branches selling 3–4 units each per quarter, which no
+policy could sell.
 
-At a 99% AX service level: stockout days 55, lost sales 5,385 ETB, inventory 98,910
-ETB, net −645 ETB. At half the weekly cash (16,886 ETB): baseline fill 69.9%, agent
-70.8%; lost sales 207,502 → 131,594 ETB; **net money +17,224 ETB**, staff hours
-122 → 53. The agent spends scarce cash on the lines that earn the most.
+Honest reading: the agent wins clearly on availability and staff time and is positive on
+money in every configuration after the fix; it carries more stock to do so, and its
+transfers still cost more than they recover (the no-transfer arm is better on money).
 
-Honest reading: the agent wins clearly on availability (stockout days −63%, lost
-sales −76%) and staff time; with ample cash it carries ~15% more stock to do so, and
-its transfers cost more than they recover in this window. Expired value is the same
-in both arms: the only stock to expire in the window was 430 units of oxytocin
-injection across branches selling 3–4 units each per quarter, which no policy could
-sell.
+### The rebalance fix (19 Dec)
 
-**Finding for the reviewer (not fixed, outside this phase's modules):**
-`core/rebalance.py` proposes "expiry rescue" transfers *from* the branch holding
-long-dated stock *into* the branch whose own batch is about to expire (oxytocin,
-branch 0 → 1). Under FEFO the destination still cannot sell its expiring batch, so
-the move rescues nothing and costs a transfer line. Destination capacity should
-subtract the destination's own at-risk units.
+Found by the backtest: `core/rebalance.py` proposed "expiry rescue" transfers from the
+branch holding long-dated oxytocin *into* the branch whose own batch was about to expire.
+The destination's usable position excluded its own expiring units, so it looked like an
+empty shelf; under FEFO it sells its own batch first and the moved units never sell. Now:
+
+* **Rescue room** counts everything the destination holds *and* its own at-risk units
+  ahead of the moved batch: room = E[min(D, S + r)] − E[min(D, S)] with S = usable
+  position + own at-risk units and D its demand before the moved batch expires.
+* **Balancing transfers** need the destination's expected avoided lost margin over its
+  cover period, m·(E[min(D, P+u)] − E[min(D, P)]), to exceed fixed + handling·u.
+  `BranchStock` now carries `unit_price` and `cover_days`; the candidate's
+  [`min_units`, `max_units`] is exactly the range of sizes that pass (the net value is
+  concave in u), and stage 1 of the optimiser enforces `min_units · t ≤ x` (new
+  `TransferCandidate.min_units`), so it never makes a move below break-even.
+
+Tests: `test_rescue_never_into_a_branch_whose_own_batch_is_expiring` (the oxytocin
+shape), `test_rescue_capped_by_what_sells_after_the_destinations_own_stock`,
+`test_balancing_transfer_only_when_avoided_margin_beats_its_cost`,
+`test_transfer_minimum_size_is_all_or_nothing`.
+
+**Still open:** a transfer is judged against doing nothing over the destination's cover
+period, while the real alternative is the purchase the same plan makes for that line
+anyway. That is the likely reason the remaining transfers do not pay in the backtest.
 
 ### Timing
 

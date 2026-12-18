@@ -424,3 +424,16 @@ def test_slow_line_with_big_pack_is_bought_before_the_shelf_is_empty() -> None:
     # With a lot of stock already on the shelf the same pack is not bought.
     full = replace(d, position=60)
     assert solve_plan([full], [cheap_but_huge, usable], terms(1, 2), [], cfg(1e6)).lines == ()
+
+
+def test_transfer_minimum_size_is_all_or_nothing() -> None:
+    """A balancing transfer below its break-even size is never made: the optimiser
+    moves nothing or at least `min_units`."""
+    src = line(1, 1, daily=1, position=40)
+    dst = line(1, 2, daily=1, position=6)
+    excess = int(src.position - src.target_stock)
+    cand = TransferCandidate(1, 1, 2, max_units=8, source_available=excess,
+                             handling_cost_per_unit=50, fixed_cost=0, min_units=5)  # fmt: skip
+    plan = solve_plan([src, dst], [], terms(1), [cand], cfg(0))
+    moved = sum(t.units for t in plan.transfers)
+    assert moved == 0 or 5 <= moved <= 8

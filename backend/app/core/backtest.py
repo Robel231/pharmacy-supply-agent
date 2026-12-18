@@ -693,7 +693,7 @@ def _line_inputs(
             )
         )
         stock.append(BranchStock(pid, bid, position, pol.target_stock, d_bar, fc.daily_std,
-                                 p.unit_cost))  # fmt: skip
+                                 p.unit_cost, p.unit_price, cover))  # fmt: skip
     return demands, stock, policies
 
 

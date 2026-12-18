@@ -212,39 +212,70 @@ integration tests on `pharmacy_test`.
 - **`untrusted_block`** escapes the block's opening and closing tags in any case and with any
   whitespace or attributes inside the brackets (`tests/test_prompts.py`).
 
-### Backtest numbers (seed 42, 90 days to 2026-12-17, 40 products × 3 branches, budget = habit weekly cash 33,772 ETB)
+### Backtest numbers (seed 42, 90 days to 2026-12-17, 40 products × 3 branches)
 
-| | Habit baseline | Agent | Agent, no transfers |
-|---|---:|---:|---:|
-| Stockout days, A lines / all | 85 / 145 | 26 / 54 | 23 / 54 |
-| Lost sales (ETB) | 23,793 | 5,705 | 4,990 |
-| Fill rate | 96.4% | 98.7% | 98.8% |
-| Expired value (ETB) | 2,303 | 2,303 | 2,303 |
-| Average inventory (ETB) | 83,797 | 96,205 | 104,230 |
-| Transfer cost (ETB) | 0 | 4,906 | 0 |
-| Staff hours (stated assumptions) | 205.5 | 74.5 | 51.6 |
-| Net money vs baseline (ETB) | | −1,151 | +3,422 |
+Deterministic runs (CP-SAT with one worker; with the default eight workers a run that
+stops on the time limit varies a little between runs, which is why earlier numbers in
+this file differed slightly). "Before" is the agent with the old `core/rebalance.py`,
+"after" with the fix of 19 Dec (rescues count the destination's own expiring stock;
+balancing transfers only where the destination's avoided lost margin pays the move).
 
-At half the weekly cash the agent's net is +17,224 ETB (lost sales 207,502 → 131,594 ETB).
-Honest reading: large gains in availability and staff time; with ample cash the agent holds
-~15% more stock and its transfers do not pay for themselves in this window, so the money
-total is close to zero. The first backtest run lost to the baseline on slow lines; that led
-to two real optimizer fixes (phantom price premium from unobtainable tiers, and the holding
-of minimum lots on slow lines), described in `docs/phase3-core-notes.md`. The baseline was
-not touched.
+**Default budget (habit weekly cash, 33,772 ETB):**
 
-Timing: forecasts for a product set take ~3–4 s for 4–8 products and ~23 s for 40; a run
-takes ~2–3 s for 8 products and ~12 s for 40. The endpoint defaults to 12 products.
+| | Habit baseline | Agent before | Agent after | Agent, no transfers |
+|---|---:|---:|---:|---:|
+| Stockout days, A lines / all | 85 / 145 | 28 / 55 | 27 / 51 | 15 / 42 |
+| Lost sales (ETB) | 23,793 | 6,190 | 4,265 | 3,680 |
+| Fill rate | 96.4% | 98.6% | 99.0% | 99.1% |
+| Expired value (ETB) | 2,303 | 2,303 | 2,303 | 2,303 |
+| Average inventory (ETB) | 83,797 | 96,105 | 98,254 | 105,354 |
+| Transfer lines / cost (ETB) | 0 / 0 | 112 / 4,822 | 69 / 2,934 | 0 / 0 |
+| Staff hours (stated assumptions) | 205.5 | 74.9 | 65.7 | 53.6 |
+| Net money vs baseline (ETB) | | −1,148 | +1,052 | +3,619 |
+
+**Half the weekly cash (16,886 ETB):**
+
+| | Habit baseline | Agent before | Agent after | Agent, no transfers |
+|---|---:|---:|---:|---:|
+| Stockout days, A lines / all | 782 / 1,119 | 678 / 1,188 | 654 / 1,105 | 661 / 1,183 |
+| Lost sales (ETB) | 207,502 | 132,069 | 135,258 | 131,432 |
+| Fill rate | 69.9% | 70.9% | 73.9% | 71.6% |
+| Average inventory (ETB) | 62,136 | 54,855 | 56,767 | 57,620 |
+| Transfer lines / cost (ETB) | 0 / 0 | 84 / 3,632 | 60 / 2,568 | 0 / 0 |
+| Staff hours | 122.2 | 51.7 | 46.2 | 34.6 |
+| Net money vs baseline (ETB) | | +17,142 | +16,534 | +20,183 |
+
+Honest reading. The fix removed 40% of the transfer lines and turned the default-budget
+money result from −1,148 to +1,052 ETB, with fewer stockouts and lost sales. At half cash it
+is mixed: fewer stockout days and a better fill rate, but slightly more lost sales value and
+a net 608 ETB lower than before. In both settings the agent **without transfers still
+does best on money**: the remaining transfers do not pay for themselves in this window. The
+likely reason (not yet fixed): the transfer test compares a move with doing nothing over the
+destination's cover period, but the real alternative is the destination's next purchase,
+which the same plan would make anyway; transfers run first and displace purchases that cost
+nothing extra to receive. Against the habit baseline the agent wins clearly on
+availability (lost sales −82%, A-line stockout days −68% at the default budget) and staff
+time, and the money total is positive in every configuration after the fix. Expired value
+is the same in all arms: the only stock to expire was oxytocin no policy could sell. The
+first backtest run lost to the baseline on slow lines; that led to two optimizer fixes
+(phantom price premium, minimum lots on slow lines), see `docs/phase3-core-notes.md`. The
+baseline was never changed.
+
+Timing: forecasts for a product set take ~3–4 s for 4–8 products and ~23–30 s for 40; a run
+takes ~2–3 s for 8 products and ~10–16 s for 40 at the default budget (about 80 s at half
+cash, where many emergency re-plans hit their time limit). The endpoint defaults to 12 products.
 
 ### Known gaps
 
 - **The backtest runs on the seed generator's history** for the tenant's last sales day
   (seed 42), not on the tenant's database rows. Correct for the demo tenant; a real
   pharmacy needs a DB → `BacktestData` reader (the input type is already source-agnostic).
-- **`core/rebalance.py` proposes useless expiry-rescue transfers**: it moves long-dated
-  stock *into* a branch whose own batch is about to expire (seen with oxytocin). Destination
-  capacity should subtract the destination's own at-risk units. Not fixed (found late); it is
-  why the agent's transfers cost more than they save in the backtest.
+- **Transfers still do not pay for themselves in the backtest** (see the numbers above).
+  The rescue bug (stock sent into a branch whose own batch was expiring) and the cost test
+  for balancing transfers are fixed; what remains is that a transfer is judged against
+  doing nothing rather than against the destination's next purchase. Until that is
+  modelled, `BacktestParams(transfers=False)` / `?transfers=false` shows the agent without
+  them.
 - **The return-to-supplier action** marks the recalled batches returned when approved but
   does not email the supplier; the claim email after receiving does send.
 - **Receiving confirm** takes the extraction back from the client and re-runs the match;
