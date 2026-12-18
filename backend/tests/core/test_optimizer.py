@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -339,3 +340,70 @@ def test_spend_matches_orders(budget: int) -> None:
     lines = [line(p, b, daily=4) for p in range(1, 8) for b in (1, 2, 3)]
     plan = solve_plan(lines, [offer(p) for p in range(1, 8)], terms(1), [], cfg(budget))
     assert sum(o.value for o in plan.orders) == plan.spend <= budget * ETB
+
+
+def test_transfer_fixed_cost_stops_tiny_moves() -> None:
+    src = line(1, 1, daily=2, position=60)
+    excess = int(src.position - src.target_stock)
+    # The destination is one unit short: not worth a 400 birr trip.
+    full = line(1, 2, daily=4, position=0)
+    full = replace(full, position=math.floor(full.target_stock) - 1)
+    cand = TransferCandidate(1, 1, 2, 5, excess, 50, "excess", 0, fixed_cost=400 * ETB)
+    plan = solve_plan([src, full], [], terms(1), [cand], cfg(0))
+    assert plan.transfers == ()
+    # An empty destination is worth the trip.
+    empty = line(1, 2, daily=4, position=0)
+    need = math.ceil(empty.target_stock)
+    cand = TransferCandidate(1, 1, 2, need, excess, 50, "excess", 0, fixed_cost=40 * ETB)
+    plan = solve_plan([src, empty], [], terms(1), [cand], cfg(0))
+    assert len(plan.transfers) == 1 and plan.transfers[0].units > 5
+    assert plan.transfers[0].handling_cost == plan.transfers[0].units * 50 + 40 * ETB
+
+
+def test_deep_price_break_not_taken_on_a_slow_line() -> None:
+    """Holding cost grows with time on the shelf, so 25 packs at 10% off are not worth
+    it for a line that sells one unit every two days, but they are for a fast mover."""
+    brk = (PriceTier(25, 630 * ETB),)
+    slow = line(1, daily=0.5, position=0)
+    plan = solve_plan([slow], [offer(1, tiers=brk)], terms(1), [], cfg(1e6))
+    assert plan.lines and plan.lines[0].packs < 25
+    fast = line(2, daily=40, position=0)
+    plan = solve_plan([fast], [offer(2, tiers=brk)], terms(1), [], cfg(1e6))
+    assert plan.lines and plan.lines[0].packs >= 25
+    assert plan.lines[0].price_per_pack == 630 * ETB
+    assert "price_break" in plan.lines[0].why.binding
+
+
+def test_transfer_and_purchase_combine_for_a_large_need() -> None:
+    src = line(1, 1, daily=1, position=30)
+    excess = int(src.position - src.target_stock)
+    dst = line(1, 2, daily=12, position=0)
+    cand = TransferCandidate(1, 1, 2, math.ceil(dst.target_stock), excess, 50, "excess", 0)
+    plan = solve_plan([src, dst], [offer(1)], terms(1), [cand], cfg(1e6))
+    moved = sum(t.units for t in plan.transfers)
+    bought = sum(ln.units for ln in plan.lines if ln.branch_id == 2)
+    assert 0 < moved <= excess
+    assert bought > 0
+    assert moved + bought >= dst.target_stock * 0.8
+    assert plan.lines[0].why.position == 0  # reported against the stock before transfers
+
+
+def test_gap_is_reported_and_small_when_optimal() -> None:
+    lines = [line(p, b, daily=3 + p % 5) for p in range(1, 9) for b in (1, 2)]
+    plan = solve_plan(lines, [offer(p) for p in range(1, 9)], terms(1), [], cfg(20_000))
+    assert plan.status == "optimal"
+    assert plan.gap is not None and plan.gap <= 0.002
+
+
+def test_plan_is_reproducible() -> None:
+    lines = [line(p, b, daily=1 + (p * 5 + b) % 7) for p in range(1, 12) for b in (1, 2, 3)]
+    offers = [
+        offer(p, s, price_per_pack=(650 + 17 * s + p) * ETB) for p in range(1, 12) for s in (1, 2)
+    ]
+    config = PlanConfig(budget=30_000 * ETB, time_limit_s=10)  # default workers
+    supp = terms(1, 2, mov=3_000 * ETB)
+    a = solve_plan(lines, offers, supp, [], config)
+    b = solve_plan(lines, offers, supp, [], config)
+    key = [(ln.product_id, ln.branch_id, ln.supplier_id, ln.packs) for ln in a.lines]
+    assert key == [(ln.product_id, ln.branch_id, ln.supplier_id, ln.packs) for ln in b.lines]
+    assert all(o.value >= o.min_order_value for o in a.orders)
