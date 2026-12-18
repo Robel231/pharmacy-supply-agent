@@ -38,13 +38,18 @@ function Results({ r }: { r: BacktestOut }) {
   const a = r.agent;
   const b = r.baseline;
   const daily = useMemo(() => {
-    let ca = 0;
-    let cb = 0;
-    return r.daily.map((d) => {
-      ca += d.agent_lost_sales;
-      cb += d.baseline_lost_sales;
-      return { date: d.day, agent: d.agent_inventory, baseline: d.baseline_inventory, agentLost: ca, baselineLost: cb };
-    });
+    const out: { date: string; agent: number; baseline: number; agentLost: number; baselineLost: number }[] = [];
+    for (const d of r.daily) {
+      const prev = out.at(-1);
+      out.push({
+        date: d.day,
+        agent: d.agent_inventory,
+        baseline: d.baseline_inventory,
+        agentLost: (prev?.agentLost ?? 0) + d.agent_lost_sales,
+        baselineLost: (prev?.baselineLost ?? 0) + d.baseline_lost_sales,
+      });
+    }
+    return out;
   }, [r.daily]);
 
   return (
