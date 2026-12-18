@@ -407,3 +407,20 @@ def test_plan_is_reproducible() -> None:
     key = [(ln.product_id, ln.branch_id, ln.supplier_id, ln.packs) for ln in a.lines]
     assert key == [(ln.product_id, ln.branch_id, ln.supplier_id, ln.packs) for ln in b.lines]
     assert all(o.value >= o.min_order_value for o in a.orders)
+
+
+def test_slow_line_with_big_pack_is_bought_before_the_shelf_is_empty() -> None:
+    """Found by the backtest: a pack of 100 on a line selling under one a day. The
+    supplier with the cheapest unit price needs 5 packs, which would expire, so it must
+    not set the reference cost; and the minimum lot's holding is paid whenever it is
+    bought, so it must not stop the purchase while stock runs down."""
+    d = line(1, daily=0.75, position=2, price=6 * ETB, cost=429, essential=True, lead_time=5)
+    cheap_but_huge = offer(1, 1, pack=100, moq=5, price_per_pack=389 * ETB, shelf=365)
+    usable = offer(1, 2, pack=100, moq=1, price_per_pack=421 * ETB, shelf=365)
+    plan = solve_plan([d], [cheap_but_huge, usable], terms(1, 2), [], cfg(1e6))
+    assert len(plan.lines) == 1
+    assert plan.lines[0].supplier_id == 2
+    assert plan.lines[0].units == 100
+    # With a lot of stock already on the shelf the same pack is not bought.
+    full = replace(d, position=60)
+    assert solve_plan([full], [cheap_but_huge, usable], terms(1, 2), [], cfg(1e6)).lines == ()
