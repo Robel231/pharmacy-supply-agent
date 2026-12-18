@@ -544,6 +544,147 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recalls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Recalls */
+        get: operations["list_recalls_api_v1_recalls_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recalls/hits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recall Hits
+         * @description Matched batches (affected stock per branch), for one recall or all of them.
+         */
+        get: operations["recall_hits_api_v1_recalls_hits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recalls/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Poll Recalls
+         * @description Check openFDA now (the nightly job does the same).
+         */
+        post: operations["poll_recalls_api_v1_recalls_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/expiry/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Expiry
+         * @description Batches expected not to sell before expiry, with actions and the supplier's
+         *     return deadline.
+         */
+        get: operations["expiry_api_v1_expiry_risk_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backtest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run Backtest
+         * @description Agent vs habit baseline over the last 90 days on a reduced product set. The
+         *     first call for a product count prepares forecasts (seconds); results are cached.
+         */
+        get: operations["run_backtest_api_v1_backtest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receiving/{po_id}/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receiving Extract
+         * @description Read an invoice photo and compare it with the order. Nothing is booked.
+         */
+        post: operations["receiving_extract_api_v1_receiving__po_id__extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receiving/{po_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receiving Confirm
+         * @description Book the delivery from the (checked, possibly corrected) extraction: batches
+         *     (sold FEFO), received quantities, the order moves to `received`, and a claim action
+         *     is drafted when there are differences.
+         */
+        post: operations["receiving_confirm_api_v1_receiving__po_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/jobs/{name}": {
         parameters: {
             query?: never;
@@ -728,6 +869,132 @@ export interface components {
             /** Purchase Order Ids */
             purchase_order_ids: number[];
         };
+        /** BacktestArmOut */
+        BacktestArmOut: {
+            /** Stockout Days A */
+            stockout_days_a: number;
+            /** Stockout Days */
+            stockout_days: number;
+            /** Lost Units */
+            lost_units: number;
+            /** Lost Sales Value */
+            lost_sales_value: number;
+            /** Lost Margin */
+            lost_margin: number;
+            /** Sales Value */
+            sales_value: number;
+            /** Fill Rate */
+            fill_rate: number;
+            /** Expired Units */
+            expired_units: number;
+            /** Expired Value */
+            expired_value: number;
+            /** Avg Inventory Value */
+            avg_inventory_value: number;
+            /** End Inventory Value */
+            end_inventory_value: number;
+            /** Purchase Spend */
+            purchase_spend: number;
+            /** Supplier Orders */
+            supplier_orders: number;
+            /** Order Lines */
+            order_lines: number;
+            /** Transfer Lines */
+            transfer_lines: number;
+            /** Transfer Cost */
+            transfer_cost: number;
+            /** Deliveries */
+            deliveries: number;
+            /** Staff Hours */
+            staff_hours: number;
+        };
+        /** BacktestDayOut */
+        BacktestDayOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Agent Inventory */
+            agent_inventory: number;
+            /** Baseline Inventory */
+            baseline_inventory: number;
+            /** Agent Lost Sales */
+            agent_lost_sales: number;
+            /** Baseline Lost Sales */
+            baseline_lost_sales: number;
+            /** Agent Expired */
+            agent_expired: number;
+            /** Baseline Expired */
+            baseline_expired: number;
+        };
+        /** BacktestOut */
+        BacktestOut: {
+            /**
+             * Window Start
+             * Format: date
+             */
+            window_start: string;
+            /** Window Days */
+            window_days: number;
+            /** Lines */
+            lines: number;
+            /** Products */
+            products: number;
+            /** Weekly Budget */
+            weekly_budget: number;
+            /** Service Levels */
+            service_levels: {
+                [key: string]: number;
+            };
+            agent: components["schemas"]["BacktestArmOut"];
+            baseline: components["schemas"]["BacktestArmOut"];
+            savings: components["schemas"]["BacktestSavingsOut"];
+            /** Daily */
+            daily: components["schemas"]["BacktestDayOut"][];
+            /** Agent Weekly Spend */
+            agent_weekly_spend: number[];
+            /** Baseline Weekly Spend */
+            baseline_weekly_spend: number[];
+            /** Prepare Seconds */
+            prepare_seconds: number;
+            /** Run Seconds */
+            run_seconds: number;
+            /** Cached */
+            cached: boolean;
+        };
+        /** BacktestSavingsOut */
+        BacktestSavingsOut: {
+            /** Lost Sales Avoided */
+            lost_sales_avoided: number;
+            /** Lost Margin Avoided */
+            lost_margin_avoided: number;
+            /** Expired Value Avoided */
+            expired_value_avoided: number;
+            /** Inventory Freed */
+            inventory_freed: number;
+            /** Holding Cost Saved */
+            holding_cost_saved: number;
+            /** Transfer Cost */
+            transfer_cost: number;
+            /** Staff Hours Saved */
+            staff_hours_saved: number;
+            /** Total Money */
+            total_money: number;
+        };
+        /** Body_receiving_confirm_api_v1_receiving__po_id__confirm_post */
+        Body_receiving_confirm_api_v1_receiving__po_id__confirm_post: {
+            /** Extraction */
+            extraction: string;
+        };
+        /** Body_receiving_extract_api_v1_receiving__po_id__extract_post */
+        Body_receiving_extract_api_v1_receiving__po_id__extract_post: {
+            /**
+             * Image
+             * Format: binary
+             */
+            image: string;
+        };
         /** BriefingOut */
         BriefingOut: {
             /**
@@ -872,6 +1139,57 @@ export interface components {
             };
             /** Ran */
             ran: components["schemas"]["JobStatus"][];
+        };
+        /** ExpiryActionOut */
+        ExpiryActionOut: {
+            /** Kind */
+            kind: string;
+            /** Value */
+            value: number;
+            /** Units */
+            units: number;
+            /** Deadline */
+            deadline: string | null;
+        };
+        /** ExpiryRiskOut */
+        ExpiryRiskOut: {
+            /** Batch Id */
+            batch_id: number;
+            /** Product Id */
+            product_id: number;
+            /** Product Name */
+            product_name: string;
+            /** Branch Id */
+            branch_id: number;
+            /** Branch Name */
+            branch_name: string;
+            /** Lot Number */
+            lot_number: string;
+            /** Qty */
+            qty: number;
+            /**
+             * Expiry Date
+             * Format: date
+             */
+            expiry_date: string;
+            /** Days Left */
+            days_left: number;
+            /** P Sell All */
+            p_sell_all: number;
+            /** Expected Unsold */
+            expected_unsold: number;
+            /** Value At Risk */
+            value_at_risk: number;
+            /** Supplier Id */
+            supplier_id: number | null;
+            /** Supplier Name */
+            supplier_name: string | null;
+            /** Return Deadline */
+            return_deadline: string | null;
+            /** Return Days Left */
+            return_days_left: number | null;
+            /** Actions */
+            actions: components["schemas"]["ExpiryActionOut"][];
         };
         /** ExplainIn */
         ExplainIn: {
@@ -1426,6 +1744,95 @@ export interface components {
          * @enum {string}
          */
         RFQStatus: "draft" | "sent" | "quoted" | "countered" | "awarded" | "declined" | "expired";
+        /** RecallHitOut */
+        RecallHitOut: {
+            /** Match Id */
+            match_id: number;
+            /** Batch Id */
+            batch_id: number;
+            /** Product Id */
+            product_id: number;
+            /** Product Name */
+            product_name: string;
+            /** Branch Id */
+            branch_id: number;
+            /** Branch Name */
+            branch_name: string;
+            /** Supplier Id */
+            supplier_id: number | null;
+            /** Lot Number */
+            lot_number: string;
+            /**
+             * Expiry Date
+             * Format: date
+             */
+            expiry_date: string;
+            /** Qty */
+            qty: number;
+            /** Value */
+            value: number;
+            /** Match Type */
+            match_type: string;
+            /** Match Status */
+            match_status: string;
+            /** Batch Status */
+            batch_status: string;
+        };
+        /** RecallOut */
+        RecallOut: {
+            /** Id */
+            id: number;
+            /** Source */
+            source: string;
+            /** External Id */
+            external_id: string;
+            /** Ingredient */
+            ingredient: string;
+            /** Product Description */
+            product_description: string;
+            /** Lot Numbers */
+            lot_numbers: unknown[];
+            /** Classification */
+            classification: string;
+            /** Reason */
+            reason: string;
+            /** Published On */
+            published_on: string | null;
+            /**
+             * Matched Batches
+             * @default 0
+             */
+            matched_batches: number;
+            /**
+             * Quarantined Batches
+             * @default 0
+             */
+            quarantined_batches: number;
+        };
+        /** RecallPollIn */
+        RecallPollIn: {
+            /** Since */
+            since?: string | null;
+            /** Terms */
+            terms?: string[] | null;
+        };
+        /** RecallPollOut */
+        RecallPollOut: {
+            /** Fetched */
+            fetched: number;
+            /** New Recalls */
+            new_recalls: number;
+            /** Matched Batches */
+            matched_batches: number;
+            /** Quarantined */
+            quarantined: number;
+            /** To Review */
+            to_review: number;
+            /** Returns Drafted */
+            returns_drafted: number;
+            /** Errors */
+            errors: string[];
+        };
         /** ReceiveOut */
         ReceiveOut: {
             transfer_order: components["schemas"]["TransferOrderOut"];
@@ -1433,6 +1840,109 @@ export interface components {
             moved_units: number;
             /** Short Units */
             short_units: number;
+        };
+        /** ReceivingClaimOut */
+        ReceivingClaimOut: {
+            /** Kind */
+            kind: string;
+            /** Remedy */
+            remedy: string;
+            /** Po Line Id */
+            po_line_id: number | null;
+            /** Invoice Line No */
+            invoice_line_no: number | null;
+            /** Units */
+            units: number;
+            /** Amount */
+            amount: number;
+            /** Description */
+            description: string;
+        };
+        /** ReceivingIssueOut */
+        ReceivingIssueOut: {
+            /** Kind */
+            kind: string;
+            /** Severity */
+            severity: string;
+            /** Money Impact */
+            money_impact: number;
+            /** Units */
+            units: number;
+            /** Detail */
+            detail: string;
+        };
+        /** ReceivingLineOut */
+        ReceivingLineOut: {
+            /** Line No */
+            line_no: number;
+            /** Product Text */
+            product_text: string;
+            /** Product Id */
+            product_id: number | null;
+            /** Match Confidence */
+            match_confidence: string | null;
+            /** Relation */
+            relation: string;
+            /** Po Line Id */
+            po_line_id: number | null;
+            /** Units Billed */
+            units_billed: number;
+            /** Units Received */
+            units_received: number;
+            /** Price Per Pack */
+            price_per_pack: number;
+            /** Agreed Price Per Pack */
+            agreed_price_per_pack: number | null;
+            /** Lot */
+            lot: string | null;
+            /** Expiry */
+            expiry: string | null;
+            /** Shelf Life Days */
+            shelf_life_days: number | null;
+            /** Suggested Units To Book */
+            suggested_units_to_book: number;
+            /** Status */
+            status: string;
+            /** Issues */
+            issues: components["schemas"]["ReceivingIssueOut"][];
+        };
+        /** ReceivingOut */
+        ReceivingOut: {
+            /** Po Id */
+            po_id: number;
+            /** Po Reference */
+            po_reference: string;
+            /** Status */
+            status: string;
+            /** Invoice Total */
+            invoice_total: number;
+            /** Credit Claimed */
+            credit_claimed: number;
+            /** Goods Claimed Value */
+            goods_claimed_value: number;
+            /** Payable After Claims */
+            payable_after_claims: number;
+            /** Issue Counts */
+            issue_counts: {
+                [key: string]: number;
+            };
+            /** Lines */
+            lines: components["schemas"]["ReceivingLineOut"][];
+            /** Claims */
+            claims: components["schemas"]["ReceivingClaimOut"][];
+            /** Arithmetic Issues */
+            arithmetic_issues: string[];
+            /** Extraction */
+            extraction: {
+                [key: string]: unknown;
+            };
+            /**
+             * Batch Ids
+             * @default []
+             */
+            batch_ids: number[];
+            /** Claim Action Id */
+            claim_action_id?: number | null;
         };
         /** RunPlanIn */
         RunPlanIn: {
@@ -1455,6 +1965,8 @@ export interface components {
             rfq_value_limit?: number | null;
             /** Price Rise Approval Pct */
             price_rise_approval_pct?: number | null;
+            /** Price Drop Approval Pct */
+            price_drop_approval_pct?: number | null;
             /** Counter Offer Threshold Pct */
             counter_offer_threshold_pct?: number | null;
             /** Counter Offer Max Rounds */
@@ -1490,6 +2002,8 @@ export interface components {
             rfq_value_limit: number;
             /** Price Rise Approval Pct */
             price_rise_approval_pct: number;
+            /** Price Drop Approval Pct */
+            price_drop_approval_pct: number;
             /** Counter Offer Threshold Pct */
             counter_offer_threshold_pct: number;
             /** Counter Offer Max Rounds */
@@ -2671,6 +3185,237 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_recalls_api_v1_recalls_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recall_hits_api_v1_recalls_hits_get: {
+        parameters: {
+            query?: {
+                recall_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallHitOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    poll_recalls_api_v1_recalls_poll_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecallPollIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallPollOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    expiry_api_v1_expiry_risk_get: {
+        parameters: {
+            query?: {
+                horizon_days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiryRiskOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_backtest_api_v1_backtest_get: {
+        parameters: {
+            query?: {
+                service_level?: number | null;
+                /** @description santim; default: habit cash */
+                weekly_budget?: number | null;
+                products?: number;
+                transfers?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    receiving_extract_api_v1_receiving__po_id__extract_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                po_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_receiving_extract_api_v1_receiving__po_id__extract_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    receiving_confirm_api_v1_receiving__po_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                po_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["Body_receiving_confirm_api_v1_receiving__po_id__confirm_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivingOut"];
                 };
             };
             /** @description Validation Error */
