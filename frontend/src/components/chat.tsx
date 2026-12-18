@@ -14,6 +14,8 @@ export interface ToolCallView {
   args: Record<string, unknown>;
   /** A one-line summary of what came back. */
   summary?: string;
+  /** What the tool returned, shown when the trace is opened. */
+  result?: unknown;
   status: "running" | "ok" | "error";
   durationMs?: number;
 }
@@ -55,10 +57,22 @@ export function ToolCallTrace({ call }: { call: ToolCallView }) {
         />
       </button>
       {open && (
-        <pre className="overflow-x-auto border-t px-2.5 py-2 font-mono text-[11px] leading-relaxed text-muted-foreground scrollbar-thin">
-          {JSON.stringify(call.args, null, 2)}
-        </pre>
+        <div className="divide-y border-t">
+          <TracePart label="Arguments" value={call.args} />
+          {call.result !== undefined && <TracePart label="Result" value={call.result} />}
+        </div>
       )}
+    </div>
+  );
+}
+
+function TracePart({ label, value }: { label: string; value: unknown }) {
+  return (
+    <div className="px-2.5 py-2">
+      <div className="mb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{label}</div>
+      <pre className="max-h-64 overflow-auto font-mono text-[11px] leading-relaxed text-muted-foreground scrollbar-thin">
+        {JSON.stringify(value, null, 2)}
+      </pre>
     </div>
   );
 }
