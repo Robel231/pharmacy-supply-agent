@@ -62,10 +62,6 @@ class Settings(BaseSettings):
     gmail_client_secret: str = ""
     gmail_refresh_token: str = ""
     gmail_address: str = ""
-    # The supplier simulator's own mailbox when it runs against Gmail (supplier
-    # addresses are plus-aliases of it, e.g. suppliers+birhan@gmail.com).
-    simulator_gmail_refresh_token: str = ""
-    simulator_gmail_address: str = ""
 
     # --- Web, jobs ------------------------------------------------------------------
     session_secret: str = "dev-only-session-secret-change-me"
