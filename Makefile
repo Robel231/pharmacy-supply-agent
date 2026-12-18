@@ -6,7 +6,7 @@ SEED ?= 42
 DATE ?=
 BUDGET ?=
 
-.PHONY: help install db dbsetup migrate reset-db seed check lint format typecheck test plan api worker scheduler simulator evals evals-live
+.PHONY: help install db dbsetup migrate reset-db seed check lint format typecheck test plan api worker scheduler simulator bot evals evals-live
 
 help:
 	@echo "make db         start local Postgres (docker compose, port 5544)"
@@ -19,6 +19,7 @@ help:
 	@echo "make worker     run the job worker"
 	@echo "make scheduler  run the worker with the local scheduler (morning plan, hourly sweep, nightly)"
 	@echo "make simulator  run the supplier simulator against LocalMailbox"
+	@echo "make bot        run the Telegram bot (long polling; needs TELEGRAM_BOT_TOKEN)"
 	@echo "make evals      run the model evals on recorded answers (make evals-live: on Gemini)"
 
 install:
@@ -67,6 +68,9 @@ scheduler:
 
 simulator:
 	$(BACKEND) $(UV) python -m app.simulator --interval 10 --delay 20
+
+bot:
+	$(BACKEND) $(UV) python -m app.telegram
 
 evals:
 	$(BACKEND) $(UV) python -m evals.run
