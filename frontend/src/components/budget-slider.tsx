@@ -20,6 +20,8 @@ export interface BudgetSliderProps {
   needed?: number | null;
   /** The saved weekly budget, santim: drawn as a marker. */
   saved?: number | null;
+  /** Label of the `saved` marker. */
+  savedLabel?: string;
   label?: string;
   disabled?: boolean;
   /** Shows "re-solving…" next to the value. */
@@ -45,6 +47,7 @@ export function BudgetSlider({
   step = 500_000,
   needed,
   saved,
+  savedLabel = "Saved",
   label = "Weekly budget",
   disabled,
   solving,
@@ -80,7 +83,7 @@ export function BudgetSlider({
           aria-label={label}
         />
         {[
-          saved != null && { at: saved, text: "Saved", key: "saved" },
+          saved != null && { at: saved, text: savedLabel, key: "saved" },
           needed != null && needed <= max && { at: needed, text: "Plan needs", key: "needed" },
         ]
           .filter((m): m is { at: number; text: string; key: string } => Boolean(m))

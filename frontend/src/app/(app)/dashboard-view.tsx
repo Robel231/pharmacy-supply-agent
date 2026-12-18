@@ -9,7 +9,7 @@ import { Panel } from "@/components/page";
 import { EmptyState, ErrorState, LoadingBlock, LoadingRows } from "@/components/states";
 import { buttonVariants } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { isNotFound, useActions, useBriefings, usePlanLatest } from "@/lib/api/queries";
+import { isNotFound, useActions, useBacktest, useBriefings, usePlanLatest } from "@/lib/api/queries";
 import type { PlanRunOut } from "@/lib/api/types";
 import { useSession } from "@/lib/auth/session";
 import { useBranch } from "@/lib/branch";
@@ -119,6 +119,7 @@ function Briefing() {
 export function DashboardView() {
   const plan = usePlanLatest();
   const pending = useActions("pending_approval");
+  const backtest = useBacktest({ serviceLevel: null, weeklyBudget: null });
   const p = plan.data;
   const planMissing = plan.isError && isNotFound(plan.error);
   const planBody = (render: (p: PlanRunOut) => React.ReactNode, height = 200) =>
@@ -158,7 +159,19 @@ export function DashboardView() {
           tone={pending.data?.length ? "pending" : undefined}
           hint={pending.data ? formatETB(pending.data.reduce((s, a) => s + a.value, 0)) + " in value" : undefined}
         />
-        <KpiCard label="Saved this month" value={null} icon={PiggyBank} hint="arrives with the backtest" />
+        <KpiCard
+          label="Saved this month"
+          value={backtest.data ? formatETB(Math.round((backtest.data.savings.total_money * 30) / backtest.data.window_days)) : null}
+          loading={backtest.isPending}
+          icon={PiggyBank}
+          hint={
+            backtest.data
+              ? `90-day backtest estimate, per 30 days (${formatETB(backtest.data.savings.total_money)} over ${backtest.data.window_days} days)`
+              : backtest.isError
+                ? "Backtest unavailable"
+                : "90-day backtest estimate"
+          }
+        />
       </KpiGrid>
 
       <div className="grid gap-5 xl:grid-cols-3">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError, unwrap } from "./client";
 import type { components } from "./schema";
@@ -121,6 +121,51 @@ export function useAudit() {
   return useQuery({
     queryKey: qk.audit,
     queryFn: () => unwrap(api.GET("/api/v1/audit", { params: { query: { limit: 500 } } })),
+  });
+}
+
+export interface BacktestParams {
+  /** One service level for every class; null uses the tenant's per-class levels. */
+  serviceLevel: number | null;
+  /** Weekly budget, santim; null uses the habit baseline's cash. */
+  weeklyBudget: number | null;
+}
+
+/** Agent vs habit baseline over the last 90 days. The first call takes ~20 s (forecasts are prepared, then cached). */
+export function useBacktest({ serviceLevel, weeklyBudget }: BacktestParams) {
+  return useQuery({
+    queryKey: ["backtest", serviceLevel, weeklyBudget] as const,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/backtest", {
+          params: {
+            query: {
+              ...(serviceLevel != null ? { service_level: serviceLevel } : {}),
+              ...(weeklyBudget != null ? { weekly_budget: weeklyBudget } : {}),
+            },
+          },
+        }),
+      ),
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useRecalls() {
+  return useQuery({
+    queryKey: ["recalls"] as const,
+    queryFn: () => unwrap(api.GET("/api/v1/recalls", { params: { query: { limit: 200 } } })),
+  });
+}
+
+export function useRecallHits() {
+  return useQuery({ queryKey: ["recalls", "hits"] as const, queryFn: () => unwrap(api.GET("/api/v1/recalls/hits")) });
+}
+
+export function useExpiryRisk(horizonDays = 365) {
+  return useQuery({
+    queryKey: ["expiry", horizonDays] as const,
+    queryFn: () => unwrap(api.GET("/api/v1/expiry/risk", { params: { query: { horizon_days: horizonDays } } })),
   });
 }
 
