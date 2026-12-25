@@ -17,6 +17,8 @@ WEEKDAYS = (
 )  # fmt: skip
 # Effects smaller than this are not worth a reader's attention.
 MIN_EFFECT = 0.05
+# Below this many units in four weeks, a comparison with them is mostly chance.
+MIN_RECENT_UNITS = 10
 MAX_DRIVERS = 2
 
 _SIGNALS: dict[str, tuple[EventKind, str]] = {
@@ -57,6 +59,15 @@ def pct(multiplier: float) -> str:
     return f"{(multiplier - 1) * 100:+.0f}%".replace("-", "−")
 
 
+def count(units: float) -> str:
+    """A quantity for a sentence: one decimal below ten, whole above, no trailing zero."""
+    return f"{units:.1f}".removesuffix(".0") if units < 10 else f"{units:.0f}"
+
+
+def plural(n: int) -> str:
+    return "1 unit" if n == 1 else f"{n} units"
+
+
 def per_day(units: float) -> str:
     """Units a day, readable for slow lines too ("about 2 a week")."""
     if units >= 0.95:
@@ -75,7 +86,7 @@ def _when(d: DemandEvent, horizon_end: date) -> str:
         return f"on {_short(d.start)}"
     if d.end >= horizon_end:
         return f"from {_short(d.start)}"
-    return f"{_short(d.start)} to {_short(d.end)}"
+    return f"from {_short(d.start)} to {_short(d.end)}"
 
 
 def describe_demand(
@@ -97,7 +108,7 @@ def describe_demand(
             f"({per_day(daily_mean)}) with a wide range."
         )
     first = f"Expected to sell {per_day(daily_mean)}"
-    if recent_mean is not None and recent_mean > 0:
+    if recent_mean is not None and recent_mean * 28 >= MIN_RECENT_UNITS:
         change = daily_mean / recent_mean
         if abs(change - 1) < 0.1:
             first += ", in line with the last four weeks"

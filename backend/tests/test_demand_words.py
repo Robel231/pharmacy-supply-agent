@@ -4,7 +4,14 @@ from datetime import date
 from typing import Any
 
 from app.core.signals import CalendarSpan
-from app.services.demand_words import DemandEvent, describe_demand, per_day, signal_name
+from app.services.demand_words import (
+    DemandEvent,
+    count,
+    describe_demand,
+    per_day,
+    plural,
+    signal_name,
+)
 
 END = date(2027, 1, 21)
 FLAT = (1.0,) * 7
@@ -42,7 +49,7 @@ def test_weekdays_and_events_are_named_with_their_effect() -> None:
     )
     assert "20% less than the last four weeks" in text
     assert "Mondays are busiest (+20%) and Sundays quietest (−30%)." in text
-    assert "Ahead: Genna −35% on 7 Jan; Advent fast +22% 25 Dec to 6 Jan." in text
+    assert "Ahead: Genna −35% on 7 Jan; Advent fast +22% from 25 Dec to 6 Jan." in text
     assert "Third" not in text  # the two strongest are enough
 
 
@@ -58,10 +65,21 @@ def test_no_or_little_history_says_so() -> None:
     assert "last four weeks" not in words(recent_mean=0.0)
 
 
+def test_a_handful_of_sales_is_not_called_a_trend() -> None:
+    # one sale in four weeks against a forecast of half a unit a month is chance
+    assert "last four weeks" not in words(daily_mean=0.02, recent_mean=1 / 28)
+    assert "50% less" in words(daily_mean=0.2, recent_mean=0.4)
+
+
 def test_slow_lines_are_counted_per_week_or_month() -> None:
     assert per_day(12.4) == "about 12 units a day"
     assert per_day(0.3) == "about 2.1 units a week"
     assert per_day(0.05) == "about 1.5 units a month"
+
+
+def test_quantities_read_naturally() -> None:
+    assert [count(x) for x in (0.4, 3.0, 5.83, 11.1)] == ["0.4", "3", "5.8", "11"]
+    assert [plural(n) for n in (0, 1, 2)] == ["0 units", "1 unit", "2 units"]
 
 
 def test_signals_take_their_name_from_the_calendar() -> None:

@@ -53,7 +53,7 @@ from app.models import (
 from app.models.enums import BatchStatus, POStatus, TransferStatus
 from app.services.context import Ctx
 from app.services.demand_signals import DemandSignals
-from app.services.demand_words import DemandEvent, describe_demand, signal_name
+from app.services.demand_words import DemandEvent, count, describe_demand, plural, signal_name
 from app.services.planning import PlanningInputs, load_inputs
 from app.services.stock import (
     OPEN_PO_STATUSES,
@@ -719,19 +719,20 @@ def _plan_part(ctx: Ctx, today: date, line: InventoryLine, snap: Snapshot) -> Pl
         why = buy["why"]
         parts.append(
             f"Buy {buy['packs']} × {buy['pack_size']} from {buy['supplier']}: the stock position "
-            f"was {why['position']} units, against a reorder point of {why['reorder_point']:.0f} "
-            f"and a target of {why['target_stock']:.0f}."
+            f"was {plural(why['position'])}, against a reorder point of "
+            f"{count(why['reorder_point'])} and a target of {count(why['target_stock'])}."
         )
         if str(pid) in run.summary.get("rfq_products", {}):
             parts.append("Suppliers are asked for quotes first, so the supplier may change.")
     for t in moves:
         if t["to_branch_id"] == bid:
-            parts.append(f"Bring in {t['units']} units from {t['from_branch']}.")
+            parts.append(f"Bring in {plural(t['units'])} from {t['from_branch']}.")
+        elif t["kind"] == "expiry_rescue":
+            parts.append(f"Send {plural(t['units'])} to {t['to_branch']}, to sell before expiry.")
         else:
-            why_out = "before they expire here" if t["kind"] == "expiry_rescue" else "it can spare"
-            parts.append(f"Send {t['units']} units {why_out} to {t['to_branch']}.")
+            parts.append(f"Send {plural(t['units'])} to {t['to_branch']} from the surplus here.")
     if deferred and not buy:
-        parts.append(f"Short by {deferred['need_units']} units, but not bought in this plan.")
+        parts.append(f"Short by {plural(deferred['need_units'])}, but not bought in this plan.")
     if not parts:
         parts.append(_nothing_planned(run, line, snap))
     return PlanPart(
@@ -753,7 +754,7 @@ def _nothing_planned(run: PlanRun, line: InventoryLine, snap: Snapshot) -> str:
         return "Nothing to buy or move: no demand is forecast."
     if snap.as_of == run.plan_date and planned.position >= rop:
         return (
-            f"Nothing to buy or move: the stock position was {planned.position} units, "
-            f"above the reorder point of {rop:.0f}."
+            f"Nothing to buy or move: the stock position was {plural(planned.position)}, "
+            f"above the reorder point of {count(rop)}."
         )
     return "Nothing to buy or move in this plan."
