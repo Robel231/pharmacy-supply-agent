@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 from statistics import NormalDist
 
 _STD_NORMAL = NormalDist()
@@ -110,6 +111,8 @@ class DemandDistribution:
         return max(0.0, NormalDist(self.mean, self.std).inv_cdf(q))
 
 
+# The same lines are assessed on every page load; about 12 MB when full.
+@lru_cache(maxsize=4096)
 def _discrete_pmf(mean: float, std: float) -> tuple[float, ...]:
     var = std * std
     kmax = math.ceil(mean + 12.0 * max(std, math.sqrt(mean)) + 10.0)
