@@ -58,6 +58,7 @@ from app.services.stock import (
     OPEN_PO_STATUSES,
     LineKey,
     batch_info,
+    recorded_days,
     units_on_order,
     usable_batches,
 )
@@ -156,13 +157,20 @@ def load_inputs(
         if (o.product_id, o.supplier_id) not in exclude_offers
     ]
 
-    # Sales history as dense arrays per line.
+    # Sales history as dense arrays per line. A day on which a branch recorded no sale of
+    # any product was not recorded (the till was not synced, the branch was shut): its
+    # demand is unknown, like a stocked-out day's, not zero.
+    recorded = recorded_days(session, hist_start, as_of)
+    unrecorded = {
+        bid: [(bid, hist_start + timedelta(days=i)) not in recorded for i in range(n_hist)]
+        for bid in branches
+    }
     units: dict[LineKey, list[float]] = {}
     censored: dict[LineKey, list[bool]] = {}
     for pid in products:
         for bid in branches:
             units[(pid, bid)] = [0.0] * n_hist
-            censored[(pid, bid)] = [False] * n_hist
+            censored[(pid, bid)] = list(unrecorded[bid])
     sq = select(Sale.product_id, Sale.branch_id, Sale.day, Sale.units, Sale.stocked_out).where(
         Sale.day >= hist_start, Sale.day < as_of
     )
@@ -220,13 +228,12 @@ def load_inputs(
         for sid, s in suppliers.items()
     }
 
-    # Classes: ABC by revenue, XYZ by weekly CV, over the last 13 weeks of history.
+    # Classes: ABC by revenue, XYZ by weekly CV, over the last 13 weeks of recorded history.
     tail = 91
-    revenue = {
-        key: sum(series[-tail:]) * products[key[0]].unit_price for key, series in units.items()
-    }
-    abc = abc_classify(revenue)
-    xyz = xyz_classify({key: coefficient_of_variation(s[-tail:]) for key, s in units.items()})
+    known = {bid: [i for i, gap in enumerate(gaps) if not gap] for bid, gaps in unrecorded.items()}
+    recent = {key: [series[i] for i in known[key[1]][-tail:]] for key, series in units.items()}
+    abc = abc_classify({key: sum(s) * products[key[0]].unit_price for key, s in recent.items()})
+    xyz = xyz_classify({key: coefficient_of_variation(s) for key, s in recent.items()})
 
     # Stock on hand (usable batches), on order, and expiry risk.
     batch_rows = usable_batches(session, as_of)

@@ -1,6 +1,6 @@
 """Stock as the morning plan counts it: usable batches, units still to come on open orders,
-and batches as `core.expiry` sees them. The inventory page reads the same functions, so
-its numbers are the plan's."""
+batches as `core.expiry` sees them, and which days have recorded sales. The inventory
+page reads the same functions, so its numbers are the plan's."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.expiry import BatchInfo
-from app.models import Batch, POLine, Product, PurchaseOrder, Supplier
+from app.models import Batch, POLine, Product, PurchaseOrder, Sale, Supplier
 from app.models.enums import BatchStatus, POStatus
 
 LineKey = tuple[int, int]  # (product_id, branch_id)
@@ -24,6 +24,15 @@ OPEN_PO_STATUSES = (
     POStatus.PARTLY_CONFIRMED,
     POStatus.SHIPPED,
 )
+
+
+def recorded_days(session: Session, start: date, end: date) -> set[tuple[int, date]]:
+    """(branch, day) pairs from `start` up to and excluding `end` on which the branch
+    recorded at least one line of sales. The other days are unknown, not zero."""
+    rows = session.execute(
+        select(Sale.branch_id, Sale.day).where(Sale.day >= start, Sale.day < end).distinct()
+    )
+    return {(bid, day) for bid, day in rows}
 
 
 def usable_batches(session: Session, as_of: date) -> list[Batch]:

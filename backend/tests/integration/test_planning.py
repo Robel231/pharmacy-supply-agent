@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import Engine
 
 from app.db import tenant_session
-from app.services.planning import run_plan
+from app.services.planning import PlanningInputs, load_inputs, run_plan
 from tests.integration.conftest import END, SeededTenant
 
 pytestmark = pytest.mark.db
@@ -51,3 +51,22 @@ def test_plan_end_to_end(app_engine: Engine, selam: SeededTenant) -> None:
     assert [c.budget for c in report.curve] == budgets
     assert all(b.objective >= a.objective for a, b in itertools.pairwise(report.curve))
     assert all(c.spend <= c.budget for c in report.curve)
+
+
+def test_days_without_recorded_sales_are_unknown_not_zero(
+    app_engine: Engine, selam: SeededTenant
+) -> None:
+    """Nine days after the last recorded sale the forecast must hold its level: a till
+    that stopped syncing is not a pharmacy whose customers stopped coming."""
+    with tenant_session(selam.tenant_id, app_engine) as s:
+        fresh = load_inputs(s, END + timedelta(days=1))
+        stale = load_inputs(s, END + timedelta(days=10))
+
+    def units_a_day(inp: PlanningInputs) -> float:
+        return sum(f.daily_mean for f in inp.forecasts.values())
+
+    assert units_a_day(stale) == pytest.approx(units_a_day(fresh), rel=0.1)
+    # The gap must not make steady lines look erratic or cheap lines important.
+    assert {k: (li.abc, li.xyz) for k, li in stale.lines.items()} == {
+        k: (li.abc, li.xyz) for k, li in fresh.lines.items()
+    }
