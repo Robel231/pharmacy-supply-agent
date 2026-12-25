@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 from statistics import NormalDist
 
 _STD_NORMAL = NormalDist()
@@ -64,10 +65,14 @@ class DemandDistribution:
         if self.mean <= 0.0:
             return 0.0
         if self._pmf is not None:
-            served = 0.0
-            for k, p in enumerate(self._pmf):
-                served += min(float(k), level) * p
-            return max(0.0, self.mean - served)
+            # Linear between whole units, because demand only takes whole values.
+            loss = _loss_table(self._pmf, self.mean)
+            if level <= 0.0:
+                return loss[0] - level
+            k = math.floor(level)
+            if k + 1 >= len(loss):
+                return loss[-1]
+            return loss[k] + (level - k) * (loss[k + 1] - loss[k])
         if self.std <= 1e-9:
             return max(0.0, self.mean - level)
         z = (level - self.mean) / self.std
@@ -110,6 +115,20 @@ class DemandDistribution:
         return max(0.0, NormalDist(self.mean, self.std).inv_cdf(q))
 
 
+@lru_cache(maxsize=4096)
+def _loss_table(pmf: tuple[float, ...], mean: float) -> tuple[float, ...]:
+    """E[(D − k)+] for k = 0, 1, ..., from E[(D − k)+] = E[(D − k − 1)+] + P(D ≥ k + 1).
+    Starts from what the cut-off tail of a very dispersed distribution leaves of its mean."""
+    out = [max(0.0, mean - sum(k * p for k, p in enumerate(pmf)))]
+    tail = 0.0
+    for p in reversed(pmf[1:]):
+        tail += p
+        out.append(out[-1] + tail)
+    return tuple(reversed(out))
+
+
+# The optimiser asks for the same few distributions of a line again at every stock level.
+@lru_cache(maxsize=4096)
 def _discrete_pmf(mean: float, std: float) -> tuple[float, ...]:
     var = std * std
     kmax = math.ceil(mean + 12.0 * max(std, math.sqrt(mean)) + 10.0)
