@@ -78,6 +78,5 @@ Everything ran on FakeLLM and FakeTransport. Before relying on these in a demo, 
 `scripts/smoke.mjs` (`--url`). One existing test changed: the exact `sendMessage` payload now
 includes `link_preview_options`.
 
-CI does not run the frontend yet; `npm test` is worth adding when it does.
 The smoke script needs `next dev`, or a build with `NEXT_PUBLIC_ENABLE_STYLEGUIDE=1`, because
 a production build answers 404 for `/styleguide`.

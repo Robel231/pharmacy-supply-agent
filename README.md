@@ -449,7 +449,6 @@ Built, but thinner than it looks:
   restart policy. The design's Cloud Run and Cloud Scheduler became Coolify and the in-process
   scheduler. If the container is down at 06:00, the plan runs when it returns (the schedule is
   "from 06:00", keyed by day), but nothing else watches it.
-- **CI runs the backend only.** I did not verify a run on GitHub.
 
 Next, in order:
 
@@ -458,6 +457,6 @@ Next, in order:
    loses to its own no-transfer variant.
 2. A backtest reader that uses database rows, and a feed of daily sales.
 3. A faster what-if still: keep the built model and change only its budget row.
-4. Separate services for worker, simulator and bot; a frontend job in CI.
+4. Separate services for worker, simulator and bot.
 5. Run the live evals and the Gmail provider against a test mailbox. CSV import with the model
    proposing the column mapping.
