@@ -58,6 +58,7 @@ The following pages run against `/api/v1`:
 - chat;
 - audit log;
 - settings;
+- inventory (filters, paging) and the product view with its demand forecast;
 - receiving, expiry and recalls, and the backtest.
 
-The inventory page shows an empty state that names the endpoints it waits for (inventory and forecast). The chat endpoint returns whole answers rather than a stream.
+The chat endpoint returns whole answers rather than a stream.

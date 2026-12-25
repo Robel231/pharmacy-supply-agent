@@ -127,6 +127,8 @@ class StockPolicy:
     cover_days: float  # L + R
     cover_mean: float  # expected demand over L + R
     cover_std: float  # std of demand over L + R (demand and lead-time uncertainty)
+    lead_mean: float  # expected demand over the lead time L
+    lead_std: float  # std of demand over L (demand and lead-time uncertainty)
 
 
 def stock_policy(
@@ -151,4 +153,6 @@ def stock_policy(
         cover_days=cover,
         cover_mean=daily_mean * cover,
         cover_std=cover_std,
+        lead_mean=daily_mean * lead_time_mean,
+        lead_std=math.sqrt(lead_time_mean * daily_std**2 + daily_mean**2 * lead_time_std**2),
     )

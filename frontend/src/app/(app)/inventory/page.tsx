@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
-import { PageBody, PageHeader, Panel } from "@/components/page";
-import { PendingEndpoint } from "@/components/states";
+import { Suspense } from "react";
+import { PageBody, PageHeader } from "@/components/page";
+import { LoadingBlock } from "@/components/states";
+import { InventoryView } from "./inventory-view";
 
 export const metadata: Metadata = { title: "Inventory" };
 
@@ -9,17 +11,11 @@ export default function InventoryPage() {
     <PageBody>
       <PageHeader
         title="Inventory"
-        description="Stock per product and branch, with ABC/XYZ class, days of cover, reorder point and batches. Pick a product to see its forecast."
+        description="Every product at every branch, the likeliest stockout first. Select a line for its batches, open orders and demand forecast."
       />
-      <Panel
-        title="Demand forecast"
-        description="Daily sales, the forecast with its range, and the holidays, fasting periods and weather behind it"
-      >
-        <PendingEndpoint needs="forecast" compact />
-      </Panel>
-      <Panel flush title="Products" description="Sorted by stockout risk; filter by name, class or category">
-        <PendingEndpoint needs="inventory" />
-      </Panel>
+      <Suspense fallback={<LoadingBlock height={480} />}>
+        <InventoryView />
+      </Suspense>
     </PageBody>
   );
 }

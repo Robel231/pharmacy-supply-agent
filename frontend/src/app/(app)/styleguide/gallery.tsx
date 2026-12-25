@@ -17,7 +17,7 @@ import { EventTimeline } from "@/components/event-timeline";
 import { KpiCard, KpiGrid } from "@/components/kpi-card";
 import { PageBody, PageHeader, Panel } from "@/components/page";
 import { InvoiceDropzone, DifferenceBadge } from "@/components/receiving";
-import { EmptyState, ErrorState, LoadingRows, PendingEndpoint } from "@/components/states";
+import { EmptyState, ErrorState, LoadingRows } from "@/components/states";
 import { StatusBadge } from "@/components/status-badge";
 import { ApiError } from "@/lib/api/client";
 import { formatETB } from "@/lib/format";
@@ -198,12 +198,10 @@ export function Gallery() {
       </Section>
 
       <Section title="States">
-        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-5 md:grid-cols-3">
           <Panel title="Empty"><EmptyState compact title="No orders in this state">Orders move here when a supplier confirms.</EmptyState></Panel>
           <Panel title="Error"><ErrorState compact error={new ApiError(502, "Bad gateway")} onRetry={() => undefined} /></Panel>
-          <Panel title="Loading" flush><LoadingRows rows={4} /></Panel>
-          <Panel title="Pending endpoint"><PendingEndpoint compact needs="plan" /></Panel>
-        </div>
+          <Panel title="Loading" flush><LoadingRows rows={4} /></Panel>        </div>
       </Section>
 
       <Section title="Invoice upload">

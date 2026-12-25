@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.routes import actions, auth, internal, ops, phase3, plan, procurement
+from app.api.routes import actions, auth, internal, inventory, ops, phase3, plan, procurement
 
 v1 = APIRouter(prefix="/api/v1")
 for r in (
@@ -14,6 +14,7 @@ for r in (
     procurement.router,
     ops.router,
     phase3.router,
+    inventory.router,
 ):
     v1.include_router(r)
 

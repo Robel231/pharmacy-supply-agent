@@ -9,7 +9,8 @@
 // Env: SMOKE_URL or --url (default http://localhost:3077), CHROME_PATH (default google-chrome),
 // SMOKE_EMAIL and SMOKE_PASSWORD, or --email/--password (a demo user; without them
 // pages are visited signed out),
-// SMOKE_ORDER and SMOKE_SUPPLIER, or --order/--supplier (ids for the detail pages, default 1).
+// SMOKE_ORDER and SMOKE_SUPPLIER, or --order/--supplier (ids for the detail pages, default 1),
+// SMOKE_STOCK or --stock (product and branch id of the stock page, default 1/1).
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +36,7 @@ const ROUTES = [
   "/suppliers",
   `/suppliers/${cliArg("supplier") ?? process.env.SMOKE_SUPPLIER ?? "1"}`,
   "/inventory",
+  `/inventory/${cliArg("stock") ?? process.env.SMOKE_STOCK ?? "1/1"}`,
   "/receiving",
   "/expiry",
   "/backtest",

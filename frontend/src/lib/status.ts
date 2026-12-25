@@ -131,15 +131,22 @@ export const JOB_STATUS = {
 } as const satisfies Vocabulary<string>;
 export type JobStatus = keyof typeof JOB_STATUS;
 
-/** Stock risk for a product at a branch, from days of cover against lead time. */
-export const STOCK_RISK = {
-  stockout: { label: "Out of stock", tone: "critical" },
-  at_risk: { label: "Stockout risk", tone: "critical" },
-  low: { label: "Below reorder point", tone: "warning" },
+/** Stock status of a product at a branch (backend/app/core/stock_status.py). */
+export const STOCK_STATUS = {
+  out: { label: "Out of stock", tone: "critical" },
+  below_reorder: { label: "Below reorder point", tone: "warning" },
   ok: { label: "Healthy", tone: "success" },
-  overstock: { label: "Overstock", tone: "info" },
+  overstocked: { label: "Overstocked", tone: "info" },
 } as const satisfies Vocabulary<string>;
-export type StockRisk = keyof typeof STOCK_RISK;
+export type StockStatus = keyof typeof STOCK_STATUS;
+
+/** What the latest morning plan decided for one product at one branch. */
+export const PLAN_OUTCOME = {
+  buy: { label: "Buying", tone: "info" },
+  transfer: { label: "Moving stock", tone: "info" },
+  deferred: { label: "Needed, not bought", tone: "warning" },
+  none: { label: "No action needed", tone: "neutral" },
+} as const satisfies Vocabulary<string>;
 
 /** Expiry urgency from days left; thresholds follow the 30/60/90-day review buckets. */
 /** What held a plan line back (the solver's binding constraints), in plain words. */

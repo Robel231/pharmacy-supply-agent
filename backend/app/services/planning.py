@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.expiry import BatchInfo, DailyDemand, ExpiryAssessment, ExpiryConfig, assess_batches
+from app.core.expiry import DailyDemand, ExpiryAssessment, ExpiryConfig, assess_batches
 from app.core.forecast import Forecast, ForecastConfig, SeriesInput, forecast_many
 from app.core.inventory_policy import (
     StockPolicy,
@@ -42,34 +42,28 @@ from app.core.optimizer import (
     solve_plan,
 )
 from app.core.rebalance import AtRiskStock, BranchStock, transfer_candidates
-from app.core.signals import CalendarSpan, WeatherDay, day_keys
 from app.core.supplier_stats import SupplierStats, supplier_stats
 from app.models import (
-    Batch,
     Branch,
-    CalendarEvent,
-    POLine,
     Product,
-    PurchaseOrder,
     Sale,
     Supplier,
     SupplierProduct,
     Tenant,
     TenantSettings,
-    WeatherDaily,
 )
-from app.models.enums import BatchStatus, POStatus
+from app.models.enums import POStatus
+from app.services.demand_signals import DemandSignals
+from app.services.stock import (
+    OPEN_PO_STATUSES,
+    LineKey,
+    batch_info,
+    recorded_days,
+    units_on_order,
+    usable_batches,
+)
 from app.services.supplier_data import delivery_records
 from app.timeutil import at_eat
-
-OPEN_PO_STATUSES = (
-    POStatus.APPROVED,
-    POStatus.SENT,
-    POStatus.CONFIRMED,
-    POStatus.PARTLY_CONFIRMED,
-    POStatus.SHIPPED,
-)
-LineKey = tuple[int, int]
 
 
 @dataclass(frozen=True)
@@ -163,13 +157,20 @@ def load_inputs(
         if (o.product_id, o.supplier_id) not in exclude_offers
     ]
 
-    # Sales history as dense arrays per line.
+    # Sales history as dense arrays per line. A day on which a branch recorded no sale of
+    # any product was not recorded (the till was not synced, the branch was shut): its
+    # demand is unknown, like a stocked-out day's, not zero.
+    recorded = recorded_days(session, hist_start, as_of)
+    unrecorded = {
+        bid: [(bid, hist_start + timedelta(days=i)) not in recorded for i in range(n_hist)]
+        for bid in branches
+    }
     units: dict[LineKey, list[float]] = {}
     censored: dict[LineKey, list[bool]] = {}
     for pid in products:
         for bid in branches:
             units[(pid, bid)] = [0.0] * n_hist
-            censored[(pid, bid)] = [False] * n_hist
+            censored[(pid, bid)] = list(unrecorded[bid])
     sq = select(Sale.product_id, Sale.branch_id, Sale.day, Sale.units, Sale.stocked_out).where(
         Sale.day >= hist_start, Sale.day < as_of
     )
@@ -189,39 +190,7 @@ def load_inputs(
     timings["load_sales"] = time.perf_counter() - t0
 
     # Demand signals: calendar and weather.
-    spans = [
-        CalendarSpan(e.kind.value, e.name, e.start_date, e.end_date)
-        for e in session.scalars(
-            select(CalendarEvent).where(
-                CalendarEvent.end_date >= hist_start - timedelta(days=1),
-                CalendarEvent.start_date <= as_of + timedelta(days=horizon + 1),
-            )
-        )
-    ]
-    weather: dict[int, dict[date, tuple[float, float]]] = defaultdict(dict)
-    for w in session.scalars(
-        select(WeatherDaily).where(
-            WeatherDaily.day >= hist_start - timedelta(days=3),
-            WeatherDaily.day < as_of + timedelta(days=horizon),
-        )
-    ):
-        weather[w.branch_id][w.day] = (w.precip_mm, w.temp_min_c)
-
-    def wx(bid: int, d: date) -> WeatherDay | None:
-        today = weather[bid].get(d)
-        if today is None:
-            return None
-        p3 = sum(weather[bid].get(d - timedelta(days=k), (0.0, 0.0))[0] for k in range(3))
-        return WeatherDay(p3, today[1])
-
-    key_cache: dict[tuple[int, date, str, str], frozenset[str]] = {}
-
-    def keys_for(bid: int, d: date, category: str, sens: str) -> frozenset[str]:
-        ck = (bid, d, category, sens)
-        if ck not in key_cache:
-            key_cache[ck] = day_keys(d, spans, wx(bid, d), category, sens)
-        return key_cache[ck]
-
+    signals = DemandSignals(session, hist_start, as_of + timedelta(days=horizon))
     hist_days = [hist_start + timedelta(days=i) for i in range(n_hist)]
     fut_days = [as_of + timedelta(days=i) for i in range(horizon)]
     inputs: list[SeriesInput] = []
@@ -242,11 +211,11 @@ def load_inputs(
                 start=hist_days[start_i] if start_i < n_hist else as_of,
                 sales=series[start_i:],
                 censored=censored[(pid, bid)][start_i:],
-                events=[keys_for(bid, d, p.category, sens) for d in hist_days[start_i:]],
+                events=[signals.keys(bid, d, p.category, sens) for d in hist_days[start_i:]],
                 group=str(bid),
             )
         )
-        future[sk] = [keys_for(bid, d, p.category, sens) for d in fut_days]
+        future[sk] = [signals.keys(bid, d, p.category, sens) for d in fut_days]
     t1 = time.perf_counter()
     fc_by_key = forecast_many(inputs, future, ForecastConfig(horizon_days=horizon))
     forecasts = {(int(k.split(":")[0]), int(k.split(":")[1])): f for k, f in fc_by_key.items()}
@@ -259,55 +228,24 @@ def load_inputs(
         for sid, s in suppliers.items()
     }
 
-    # Classes: ABC by revenue, XYZ by weekly CV, over the last 13 weeks of history.
+    # Classes: ABC by revenue, XYZ by weekly CV, over the last 13 weeks of recorded history.
     tail = 91
-    revenue = {
-        key: sum(series[-tail:]) * products[key[0]].unit_price for key, series in units.items()
-    }
-    abc = abc_classify(revenue)
-    xyz = xyz_classify({key: coefficient_of_variation(s[-tail:]) for key, s in units.items()})
+    known = {bid: [i for i, gap in enumerate(gaps) if not gap] for bid, gaps in unrecorded.items()}
+    recent = {key: [series[i] for i in known[key[1]][-tail:]] for key, series in units.items()}
+    abc = abc_classify({key: sum(s) * products[key[0]].unit_price for key, s in recent.items()})
+    xyz = xyz_classify({key: coefficient_of_variation(s) for key, s in recent.items()})
 
     # Stock on hand (usable batches), on order, and expiry risk.
-    batch_rows = list(
-        session.scalars(
-            select(Batch).where(
-                Batch.status == BatchStatus.AVAILABLE, Batch.qty > 0, Batch.expiry_date > as_of
-            )
-        )
-    )
+    batch_rows = usable_batches(session, as_of)
     on_hand: dict[LineKey, int] = defaultdict(int)
     for b in batch_rows:
         on_hand[(b.product_id, b.branch_id)] += b.qty
-    on_order: dict[LineKey, int] = defaultdict(int)
     statuses = (*OPEN_PO_STATUSES, POStatus.DRAFT) if drafts_on_order else OPEN_PO_STATUSES
-    for po, line in session.execute(
-        select(PurchaseOrder, POLine)
-        .join(POLine, POLine.po_id == PurchaseOrder.id)
-        .where(PurchaseOrder.status.in_(statuses), PurchaseOrder.id.not_in(exclude_po_ids or {0}))
-    ):
-        qty = line.qty_confirmed if line.qty_confirmed is not None else line.packs * line.pack_size
-        on_order[(line.product_id, po.branch_id)] += max(0, qty - (line.qty_received or 0))
+    on_order = units_on_order(session, statuses, exclude_po_ids)
 
     daily = {key: DailyDemand(fc.daily_mean, fc.daily_std) for key, fc in forecasts.items()}
     batch_infos = [
-        BatchInfo(
-            batch_id=b.id,
-            product_id=b.product_id,
-            branch_id=b.branch_id,
-            qty=b.qty,
-            expiry_date=b.expiry_date,
-            unit_cost=b.unit_cost,
-            unit_price=products[b.product_id].unit_price,
-            supplier_id=b.supplier_id,
-            return_deadline=(
-                b.expiry_date - timedelta(days=suppliers[b.supplier_id].return_window_days)
-                if b.supplier_id in suppliers
-                else None
-            ),
-            return_credit_pct=(
-                suppliers[b.supplier_id].return_credit_pct if b.supplier_id in suppliers else 0.0
-            ),
-        )
+        batch_info(b, products[b.product_id], suppliers.get(b.supplier_id or 0))
         for b in batch_rows
         if b.product_id in products
     ]
