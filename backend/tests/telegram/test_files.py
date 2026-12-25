@@ -337,6 +337,45 @@ def test_orders_written_on_the_invoice_are_shown_not_followed(
     assert status_of(app_engine, tenant, orders[0]) == POStatus.CONFIRMED
 
 
+def test_the_order_printed_on_the_invoice_is_one_press_away(
+    app_engine: Engine, tenant: uuid.UUID, orders: tuple[int, int], bot: Bot, fake: FakeTransport,
+    llm: FakeLLM,
+) -> None:  # fmt: skip
+    first, second = orders
+    before = booked(app_engine, tenant)
+    with tenant_session(tenant, app_engine) as s:
+        refs = {x.id: x.reference for x in s.scalars(select(PurchaseOrder))}
+        missing = s.scalars(
+            select(Product.name).join(POLine, POLine.product_id == Product.id)
+            .where(POLine.po_id == first).order_by(POLine.id)
+        ).all()[1]  # fmt: skip
+    reading = invoice_for(app_engine, tenant, first, second_qty=5)
+    reading["lines"] = reading["lines"][:1]
+    reading["po_reference"] = f"Order {refs[second]}"
+
+    # The owner picked the wrong order: the products left out are named, the right one offered.
+    bot.handle_update(photo(OWNER))
+    token = data_of(fake.to(OWNER)[-1], "io:").split(":")[1]
+    llm.push("receive_invoice", reading)
+    bot.handle_update(press(OWNER, f"io:{token}:{first}"))
+    shown = fake.edits[-1]
+    assert f"• {missing}: on the order but not on the invoice" in shown["text"]
+    assert labels(shown)[0] == f"➡ Use {refs[second]}"
+    assert data_of(shown, "io:") == f"io:{token}:{second}"
+    llm.push("receive_invoice", reading)
+    bot.handle_update(press(OWNER, data_of(shown, "io:")))
+    assert fake.edits[-1]["text"].startswith(refs[second])
+    assert not [x for x in labels(fake.edits[-1]) if x.startswith("➡")]
+    assert booked(app_engine, tenant) == before
+
+    # Staff are not offered another branch's order, whatever the paper says.
+    bot.handle_update(photo(STAFF))
+    llm.push("receive_invoice", reading)
+    bot.handle_update(press(STAFF, data_of(fake.to(STAFF)[-1], "io:")))
+    assert "names another order" in fake.edits[-1]["text"]
+    assert f":{second}" not in json.dumps(fake.edits[-1]["reply_markup"])
+
+
 def test_a_draft_expires(
     app_engine: Engine, tenant: uuid.UUID, orders: tuple[int, int], bot: Bot, fake: FakeTransport
 ) -> None:

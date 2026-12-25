@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 from app.core.receiving_schema import ExtractedInvoice
 from app.core.three_way_match import MatchResult
-from app.models import Branch, PurchaseOrder, Supplier, SyncState
+from app.models import Branch, Product, PurchaseOrder, Supplier, SyncState
 from app.models.enums import UserRole
 from app.services import receiving
 from app.services.auth import AuthUser
@@ -175,15 +175,29 @@ def read(ctx: Ctx, user: AuthUser, token: str, po_id: int, image: bytes) -> Repl
     result = receiving.match(ctx, po, ext)
     row = _draft(ctx, user, token)
     row.value = {**row.value, "po_id": po.id, "extraction": ext.model_dump(mode="json")}
-    return Reply(
-        match_text(ctx, po, ext, result),
-        buttons(
-            [
-                [("✅ Confirm and book", f"ic:{token}:{po.id}")],
-                [("↩ Other order", f"ip:{token}:0"), ("✖ Drop", f"ix:{token}")],
-            ]
-        ),
-    )
+    rows = [
+        [("✅ Confirm and book", f"ic:{token}:{po.id}")],
+        [("↩ Other order", f"ip:{token}:0"), ("✖ Drop", f"ix:{token}")],
+    ]
+    named = _named_order(ctx, user, po, ext)
+    if named is not None:  # it still takes a press: the paper does not choose the order
+        rows.insert(0, [(f"➡ Use {named.reference}", f"io:{token}:{named.id}")])
+    return Reply(match_text(ctx, po, ext, result), buttons(rows))
+
+
+def _names_another(po: PurchaseOrder, ext: ExtractedInvoice) -> bool:
+    return bool(ext.po_reference) and po.reference.lower() not in str(ext.po_reference).lower()
+
+
+def _named_order(
+    ctx: Ctx, user: AuthUser, po: PurchaseOrder, ext: ExtractedInvoice
+) -> PurchaseOrder | None:
+    """The other order printed on the invoice, if this person could have picked it."""
+    if not _names_another(po, ext):
+        return None
+    printed = str(ext.po_reference).lower()
+    found = [x for x in receivable_orders(ctx, user) if x.reference.lower() in printed]
+    return found[0] if len(found) == 1 else None
 
 
 def book(ctx: Ctx, user: AuthUser, token: str, po_id: int) -> Reply:
@@ -216,14 +230,18 @@ def match_text(ctx: Ctx, po: PurchaseOrder, ext: ExtractedInvoice, r: MatchResul
         f"Invoice {ext.invoice_number or '(no number)'}: {_count(len(r.lines), 'line')}, "
         f"{_etb(r.invoice_total)} ETB",
     ]
-    if ext.po_reference and po.reference.lower() not in ext.po_reference.lower():
-        lines.append(f"⚠️ The invoice names another order: {_short(ext.po_reference, 40)}")
+    if _names_another(po, ext):
+        lines.append(f"⚠️ The invoice names another order: {_short(str(ext.po_reference), 40)}")
+    ids = {o.product_id for o in r.order_lines if o.issues}
+    names = {p.id: p.name for p in ctx.session.scalars(select(Product).where(Product.id.in_(ids)))}
     details = [
         f"• Line {ln.line_no}, {_short(ln.product_text)}: {i.detail}"
         for ln in r.lines
         for i in ln.issues
     ]
-    details += [f"• {i.detail}" for o in r.order_lines for i in o.issues]
+    details += [
+        f"• {_short(names[o.product_id])}: {i.detail}" for o in r.order_lines for i in o.issues
+    ]
     details += [f"• {_first_up(x)}" for x in ext.arithmetic_issues()]
     details += [f"• Line {ln.line_no}: hard to read, please check" for ln in ext.lines
                 if not ln.legible]  # fmt: skip
