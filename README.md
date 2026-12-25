@@ -428,8 +428,9 @@ Built, but thinner than it looks:
 
 - **Gmail is not used in the demo.** `GmailProvider` exists (`MAIL_PROVIDER=gmail`), but the
   demo runs on `LocalMailbox` and the simulator. It has not been run against a live mailbox.
-- **Telegram photos and voice notes** were tested with a fake Telegram. Real Gemini wrote down
-  one Amharic and one English voice note correctly, but both were made by a speech synthesiser.
+- **Telegram photos and voice notes** have automated tests against a fake Telegram, and one short
+  try on the live bot: one invoice photo and three Amharic voice notes, all read correctly. An
+  English voice note was only tried with a speech synthesiser.
 - **What-if questions take a while.** Each one solves the full plan again: about 9 seconds on my
   machine after a morning plan, whose demand forecasts it reuses when nothing behind them has
   changed, and about 22 when it has to fit them again. The model's answer comes on top.
