@@ -16,13 +16,23 @@ from sqlalchemy import Engine, delete, select
 from app.adapters.llm import FakeLLM
 from app.api import deps
 from app.config import get_settings
+from app.core.forecast import forecast_many
 from app.db import tenant_session
 from app.main import app
-from app.models import Batch, Branch, Product, SyncState, User
-from app.models.enums import BatchStatus, UserRole
+from app.models import (
+    Batch,
+    Branch,
+    CalendarEvent,
+    Product,
+    Sale,
+    SyncState,
+    User,
+    WeatherDaily,
+)
+from app.models.enums import BatchStatus, CalendarKind, UserRole
 from app.seed.generator import generate
 from app.seed.loader import load
-from app.services import inventory, planner
+from app.services import forecast_store, inventory, planner, planning
 from app.services.context import Ctx, make_ctx
 from app.services.planning import PlanningInputs, load_inputs
 from tests.integration.conftest import END, SeededTenant
@@ -46,8 +56,10 @@ def tenant(app_engine: Engine) -> uuid.UUID:
 
 @pytest.fixture(scope="module")
 def now_inputs(app_engine: Engine, tenant: uuid.UUID) -> PlanningInputs:
-    """What a plan run now would read, stock and orders included."""
-    with tenant_session(tenant, app_engine) as s:
+    """What a plan run now would read, stock and orders included, with the forecasts fitted
+    again: comparing the page with the saved ones would compare them with themselves."""
+    with tenant_session(tenant, app_engine) as s, pytest.MonkeyPatch.context() as mp:
+        mp.setattr(planning, "saved_forecasts", lambda *_: None)
         return load_inputs(s, TODAY)
 
 
@@ -366,3 +378,62 @@ def test_a_forecast_older_than_a_week_is_made_again(app_engine: Engine, tenant: 
         ctx = make_ctx(s, now=NOW, backend=FakeLLM())
         assert inventory.list_inventory(ctx, later).forecast_as_of == later
         s.rollback()
+
+
+# ------------------------------------------------------- reusing the plan's forecasts
+
+
+def test_a_what_if_reuses_the_plans_forecasts_and_gets_the_same_plan(
+    app_engine: Engine, tenant: uuid.UUID, now_inputs: PlanningInputs
+) -> None:
+    def refuse(*_: object) -> None:
+        raise AssertionError("the forecasts were fitted again")
+
+    with tenant_session(tenant, app_engine) as s, pytest.MonkeyPatch.context() as mp:
+        inventory.save_snapshot(make_ctx(s, now=NOW, backend=FakeLLM()), now_inputs)
+        mp.setattr(planning, "forecast_many", refuse)
+        reused = load_inputs(s, TODAY)
+        s.rollback()
+    assert reused.forecasts == now_inputs.forecasts  # every digit
+    assert list(reused.forecasts) == list(now_inputs.forecasts)
+    assert reused.demands == now_inputs.demands
+    assert reused.transfers == now_inputs.transfers
+
+
+@pytest.mark.parametrize("change", ["sale", "stockout", "event", "weather", "day", "code"])
+def test_forecasts_are_fitted_again_when_anything_behind_them_changed(
+    app_engine: Engine, tenant: uuid.UUID, now_inputs: PlanningInputs, change: str
+) -> None:
+    fits: list[int] = []
+
+    def counted(inputs: Any, *rest: Any) -> Any:
+        fits.append(len(inputs))
+        return forecast_many(inputs, *rest)
+
+    with tenant_session(tenant, app_engine) as s, pytest.MonkeyPatch.context() as mp:
+        inventory.save_snapshot(make_ctx(s, now=NOW, backend=FakeLLM()), now_inputs)
+        mp.setattr(planning, "forecast_many", counted)
+        load_inputs(s, TODAY)
+        assert fits == []  # nothing changed yet: reused
+        day = TODAY
+        sale = s.scalars(select(Sale).order_by(Sale.day.desc(), Sale.id)).first()
+        assert sale is not None
+        if change == "sale":
+            sale.units += 1
+        elif change == "stockout":
+            sale.stocked_out = not sale.stocked_out
+        elif change == "event":
+            s.add(CalendarEvent(tenant_id=tenant, kind=CalendarKind.HOLIDAY, name="New holiday",
+                                start_date=TODAY + timedelta(days=9),
+                                end_date=TODAY + timedelta(days=9)))  # fmt: skip
+        elif change == "weather":
+            for w in s.scalars(select(WeatherDaily).where(WeatherDaily.day >= sale.day)):
+                w.precip_mm, w.temp_min_c = 80.0, 2.0
+        elif change == "day":
+            day += timedelta(days=1)
+        else:
+            mp.setattr(forecast_store, "_code", lambda: b"another release")
+        s.flush()
+        load_inputs(s, day)
+        s.rollback()
+    assert len(fits) == 1

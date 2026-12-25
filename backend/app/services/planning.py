@@ -54,6 +54,7 @@ from app.models import (
 )
 from app.models.enums import POStatus
 from app.services.demand_signals import DemandSignals
+from app.services.forecast_store import fingerprint, saved_forecasts
 from app.services.stock import (
     OPEN_PO_STATUSES,
     LineKey,
@@ -99,6 +100,7 @@ class PlanningInputs:
     transfers: list[TransferCandidate]
     expiry: list[ExpiryAssessment]
     timings: dict[str, float] = field(default_factory=dict)
+    forecast_digest: str | None = None  # of the data behind `forecasts`; full plans only
 
 
 @dataclass
@@ -217,7 +219,14 @@ def load_inputs(
         )
         future[sk] = [signals.keys(bid, d, p.category, sens) for d in fut_days]
     t1 = time.perf_counter()
-    fc_by_key = forecast_many(inputs, future, ForecastConfig(horizon_days=horizon))
+    fc_config = ForecastConfig(horizon_days=horizon)
+    fc_by_key: dict[str, Forecast] | None = None
+    digest: str | None = None
+    if product_ids is None:  # a plan of a few products pools its priors over fewer lines
+        digest = fingerprint(inputs, future, fc_config)
+        fc_by_key = saved_forecasts(session, inputs, digest)
+    if fc_by_key is None:
+        fc_by_key = forecast_many(inputs, future, fc_config)
     forecasts = {(int(k.split(":")[0]), int(k.split(":")[1])): f for k, f in fc_by_key.items()}
     timings["forecast"] = time.perf_counter() - t1
 
@@ -385,6 +394,7 @@ def load_inputs(
         transfers=transfers,
         expiry=expiry,
         timings=timings,
+        forecast_digest=digest,
     )
 
 

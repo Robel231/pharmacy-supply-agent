@@ -51,9 +51,11 @@ from app.models import (
     TransferOrder,
 )
 from app.models.enums import BatchStatus, POStatus, TransferStatus
+from app.services import forecast_store
 from app.services.context import Ctx
 from app.services.demand_signals import DemandSignals
 from app.services.demand_words import DemandEvent, count, describe_demand, plural, signal_name
+from app.services.forecast_store import FORECASTS_KEY
 from app.services.planning import PlanningInputs, load_inputs
 from app.services.stock import (
     OPEN_PO_STATUSES,
@@ -66,7 +68,6 @@ from app.services.stock import (
 )
 
 LINES_KEY = "inventory:lines"
-FORECASTS_KEY = "inventory:forecasts"
 MAX_SNAPSHOT_AGE_DAYS = 7
 HISTORY_DAYS = 60
 RECENT_DAYS = 28
@@ -113,11 +114,17 @@ def save_snapshot(ctx: Ctx, inputs: PlanningInputs) -> None:
         for key, li in inputs.lines.items()
     }
     forecasts = {
-        _key(*key): {**asdict(li.forecast), "start": li.forecast.start.isoformat()}
-        for key, li in inputs.lines.items()
+        _key(*key): forecast_store.to_json(li.forecast) for key, li in inputs.lines.items()
     }
-    for name, payload in ((LINES_KEY, lines), (FORECASTS_KEY, forecasts)):
-        value = {"as_of": as_of, "lines": payload}
+    values: dict[str, dict[str, Any]] = {
+        LINES_KEY: {"as_of": as_of, "lines": lines},
+        FORECASTS_KEY: {
+            "as_of": as_of,
+            "fingerprint": inputs.forecast_digest,
+            "lines": forecasts,
+        },
+    }
+    for name, value in values.items():
         ctx.session.execute(
             pg_insert(SyncState)
             .values(tenant_id=ctx.tenant_id, key=name, value=value)
@@ -172,15 +179,7 @@ def _read_forecast(ctx: Ctx, pid: int, bid: int) -> Forecast:
     )
     if x is None:
         raise LookupError(f"no stored forecast for product {pid} at branch {bid}")
-    return Forecast(
-        **{
-            **x,
-            "start": date.fromisoformat(x["start"]),
-            "mean": tuple(x["mean"]),
-            "std": tuple(x["std"]),
-            "weekday_profile": tuple(x["weekday_profile"]),
-        }
-    )
+    return forecast_store.from_json(x)
 
 
 # ------------------------------------------------------------------------ the list

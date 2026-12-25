@@ -1198,6 +1198,8 @@ def marginal_value_curve(
     larger budget. If a solve stops at its time limit with a worse plan than the previous
     point, the previous plan is kept, so the curve never goes down.
     Each point lists the products that gained the most protected sales since the last one."""
+    if not budgets:
+        return []
     model = _PlanModel(demands, offers, suppliers, transfers, config)
     points: list[CurvePoint] = []
     prev: Plan | None = None
