@@ -4,6 +4,7 @@
                      → needs_approval: wait; approve → policy again → execute
                                                reject → the handler undoes its draft
                      → forbidden: never runs
+              a newer plan → withdrawn: it can no longer be approved (`withdraw`)
 
 - An action is a typed row (`actions`) with an idempotency key, so proposing the same
   thing twice (a retried job, a double trigger) returns the first action.
@@ -218,6 +219,16 @@ def reject(
         inputs={"channel": channel, "comment": comment},
     )
     return action
+
+
+def withdraw(ctx: Ctx, action: Action, *, reasoning: str, inputs: dict[str, Any]) -> None:
+    """Take back a proposal nobody has decided. It is not a rejection: no person decided,
+    and `on_reject` does not run, since refusing the last request of a sourcing event
+    orders from the price list instead. The caller settles the draft behind it."""
+    if action.status != ActionStatus.PENDING_APPROVAL:
+        raise ActionError(f"action {action.id} is {action.status.value}, it cannot be withdrawn")
+    action.status = ActionStatus.WITHDRAWN
+    audit(ctx, "action_withdrawn", action_id=action.id, inputs=inputs, reasoning=reasoning)
 
 
 def execute(ctx: Ctx, action: Action) -> Action:

@@ -15,6 +15,7 @@ const TABS: { key: Status | "pending"; label: string }[] = [
   { key: "pending", label: "Awaiting approval" },
   { key: "executed", label: "Done" },
   { key: "rejected", label: "Rejected" },
+  { key: "withdrawn", label: "Withdrawn" },
   { key: "failed", label: "Failed" },
   { key: "forbidden", label: "Forbidden" },
 ];

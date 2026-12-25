@@ -863,7 +863,7 @@ export interface components {
          * ActionStatus
          * @enum {string}
          */
-        ActionStatus: "proposed" | "pending_approval" | "approved" | "rejected" | "forbidden" | "executed" | "failed";
+        ActionStatus: "proposed" | "pending_approval" | "approved" | "rejected" | "forbidden" | "executed" | "failed" | "withdrawn";
         /** Alternative */
         Alternative: {
             /** Supplier Id */
@@ -2246,7 +2246,7 @@ export interface components {
          * RFQStatus
          * @enum {string}
          */
-        RFQStatus: "draft" | "sent" | "quoted" | "countered" | "awarded" | "declined" | "expired";
+        RFQStatus: "draft" | "sent" | "quoted" | "countered" | "awarded" | "declined" | "expired" | "withdrawn";
         /** RecallHitOut */
         RecallHitOut: {
             /** Match Id */

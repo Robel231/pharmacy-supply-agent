@@ -85,6 +85,9 @@ prompt injection to every reply.
 **Approvals with policy reasons.** Everything with an outside effect is an `Action` row. The
 policy engine returns `auto`, `needs_approval` or `forbidden` with every reason that applied.
 The owner sees the reasons next to the approve and reject buttons.
+A new morning plan withdraws the quote requests and price-list orders of older plans that were
+never sent or decided, so the same goods cannot be approved twice. Withdrawn ones have their own
+tab, and each has an audit row.
 
 **Order lifecycle.** A purchase order is a state machine: draft, approved, sent, confirmed or
 partly confirmed, shipped, received, invoiced, matched, closed (or cancelled). Every transition
@@ -373,7 +376,7 @@ database URLs.
 make check    # ruff, ruff format --check, mypy (strict on app/core), pytest
 ```
 
-Last run on 25 December 2026: ruff and mypy clean, **545 tests passed**. The integration tests
+Last run on 25 December 2026: ruff and mypy clean, **548 tests passed**. The integration tests
 need the local Postgres (`make db`); they reset and migrate `pharmacy_test`. Nothing in the suite
 uses the network or a model.
 

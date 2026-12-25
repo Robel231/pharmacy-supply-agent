@@ -17,6 +17,7 @@ const EVENT_LABEL: Record<string, string> = {
   action_proposed: "Action proposed",
   action_approved: "Action approved",
   action_rejected: "Action rejected",
+  action_withdrawn: "Action withdrawn",
   action_executed: "Action executed",
   action_failed: "Action failed",
   approval_refused_by_policy: "Approval refused by policy",

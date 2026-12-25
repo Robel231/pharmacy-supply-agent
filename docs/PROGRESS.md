@@ -32,8 +32,14 @@ limits and every measurement are in `docs/notes/`: `up-agent.md`, `up-inventory.
   return deadline; a member of staff could receive another branch's order on the web; chat history could
   be read across users of one pharmacy by conversation id; a double approval could run twice;
   branches gave away stock that was still on order; drafts could contain a literal `\n`.
+- **A new morning plan withdraws what older plans left undecided and unsent:** quote requests, and
+  orders drafted from the price list alone. A plan does not count drafts as stock on its way, so
+  approving both would have bought the same goods twice. Orders with a quoted price, re-plans and
+  counter-offers stay for the owner. On a copy of the demo's data, 55 waiting proposals became 23.
+- **Telegram invoices** name the product behind each difference, and offer the order printed on the
+  paper when another one was picked.
 - **Live evals on Gemini:** 27 of 27 in each of two runs, including the injection cases.
-- **Checks:** ruff, mypy, 545 backend tests, and the frontend's lint, types, tests and build.
+- **Checks:** ruff, mypy, 548 backend tests, and the frontend's lint, types, tests and build.
 
 ## Status at delivery (18 December 2026)
 

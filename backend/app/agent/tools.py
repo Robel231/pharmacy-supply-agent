@@ -271,9 +271,9 @@ def supplier_scorecard(tc: ToolContext, a: ScorecardArgs) -> dict[str, Any]:
 
 
 class ListActionsArgs(BaseModel):
-    status: Literal["pending_approval", "executed", "rejected", "forbidden", "failed", "all"] = (
-        "pending_approval"
-    )
+    status: Literal[
+        "pending_approval", "executed", "rejected", "withdrawn", "forbidden", "failed", "all"
+    ] = "pending_approval"
     limit: int = Field(default=10, ge=1, le=50)
 
 

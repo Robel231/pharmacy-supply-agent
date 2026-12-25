@@ -12,7 +12,8 @@
    stale, go out for quotes (`services.sourcing`); the rest become draft purchase
    orders per supplier and branch, each proposed as a `send_po` action;
 6. the policy decides each action (auto or approval);
-7. briefings for the owner and each branch (`services.briefing`).
+7. what older plans still had waiting and unsent is withdrawn (`withdraw_superseded`);
+8. briefings for the owner and each branch (`services.briefing`).
 
 The model writes emails and briefings from facts; every quantity and price above
 comes from the optimiser.
@@ -24,10 +25,12 @@ from collections import defaultdict
 from datetime import date
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from app.core.sourcing import ProductBuy, needs_rfq
-from app.models import PlanRun, Supplier, SupplierProduct
+from app.models import RFQ, Action, PlanRun, POLine, PurchaseOrder, Supplier, SupplierProduct
+from app.models.enums import ActionKind, ActionStatus, POStatus, RFQStatus
+from app.services import actions as actions_service
 from app.services import inventory
 from app.services import orders as orders_service
 from app.services import sourcing as sourcing_service
@@ -150,6 +153,67 @@ def draft_orders(ctx: Ctx, run: PlanRun, lines: list[dict[str, Any]]) -> list[in
     return po_ids
 
 
+def withdraw_superseded(ctx: Ctx, run: PlanRun) -> list[int]:
+    """Withdraw what older plans proposed and nobody has decided. Returns the action ids.
+
+    A plan does not count drafts as stock on its way, so `run` has already planned for the
+    same shelves: approving an older proposal as well would buy the goods twice. That holds
+    for a quote request never sent and for an order drafted from the price list alone.
+    Orders with a quoted price, re-plans of a failed delivery and counter-offers follow from
+    something a supplier did, so they stay for the owner to decide."""
+    older_rfq = select(RFQ.id).where(RFQ.plan_run_id < run.id)
+    older_po = select(PurchaseOrder.id).where(
+        PurchaseOrder.plan_run_id < run.id,
+        PurchaseOrder.origin == "plan",
+        PurchaseOrder.status == POStatus.DRAFT,
+        ~select(POLine.id)
+        .where(POLine.po_id == PurchaseOrder.id, POLine.quote_id.is_not(None))
+        .exists(),
+    )
+    # An action somebody is deciding at this moment is locked, and that decision stands.
+    q = (
+        select(Action)
+        .where(
+            Action.status == ActionStatus.PENDING_APPROVAL,
+            or_(
+                and_(
+                    Action.kind == ActionKind.SEND_RFQ,
+                    Action.payload["rfq_id"].as_integer().in_(older_rfq),
+                ),
+                and_(
+                    Action.kind == ActionKind.SEND_PO,
+                    Action.payload["po_id"].as_integer().in_(older_po),
+                ),
+            ),
+        )
+        .order_by(Action.id)
+        .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
+    )
+    done: list[int] = []
+    for action in list(ctx.session.scalars(q)):
+        actions_service.withdraw(
+            ctx,
+            action,
+            inputs={"plan_run_id": run.id},
+            reasoning=(
+                f"Not sent, and the plan of {run.plan_date.isoformat()} replaces the older plan "
+                "it came from. Approving both would buy the same goods twice."
+            ),
+        )
+        if action.kind == ActionKind.SEND_RFQ:
+            rfq = ctx.session.get(RFQ, action.payload["rfq_id"])
+            if rfq is not None and rfq.status == RFQStatus.DRAFT:
+                rfq.status = RFQStatus.WITHDRAWN
+        else:
+            po = ctx.session.get(PurchaseOrder, action.payload["po_id"])
+            assert po is not None
+            orders_service.transition(ctx, po, "cancel")
+        done.append(action.id)
+    ctx.session.flush()
+    return done
+
+
 def morning_plan(
     ctx: Ctx,
     as_of: date | None = None,
@@ -191,6 +255,7 @@ def morning_plan(
     rfqs = sourcing_service.start_sourcing(ctx, run, rfq_lines, reasons) if rfq_lines else []
     order_now, held = hold_short_orders(ctx, direct) if rfqs else (direct, [])
     po_ids = draft_orders(ctx, run, order_now)
+    withdrawn = withdraw_superseded(ctx, run)
     run.summary = {
         **run.summary,
         "transfer_orders": [t.id for t in tos],
@@ -199,6 +264,7 @@ def morning_plan(
         "rfq_products": {str(k): v for k, v in reasons.items()},
         "purchase_orders": po_ids,
         "held_lines": held,
+        "withdrawn_actions": withdrawn,
     }
     write_briefings(ctx, run)
     audit(
@@ -215,7 +281,8 @@ def morning_plan(
             f"Needs {needs / 100:,.0f} ETB, budget {available / 100:,.0f} ETB; spend "
             f"{run.spend / 100:,.0f} ETB protects {run.protected_sales / 100:,.0f} ETB of sales "
             f"({run.protected_margin / 100:,.0f} ETB margin). {len(tos)} transfer orders, "
-            f"{len(rfqs)} RFQs, {len(po_ids)} purchase orders."
+            f"{len(rfqs)} RFQs, {len(po_ids)} purchase orders. "
+            f"{len(withdrawn)} undecided proposals of older plans withdrawn."
         ),
     )
     ctx.session.flush()

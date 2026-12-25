@@ -13,7 +13,8 @@
    product goes to the lowest risk-adjusted landed cost (`core.sourcing.award`), split
    into whole packs per branch, and becomes one purchase order per supplier and branch
    (`send_po` actions; the policy decides auto or approval). Products nobody quoted
-   fall back to the plan's own price-list line.
+   fall back to the plan's own price-list line, unless a newer plan has withdrawn part
+   of the event (`planner.withdraw_superseded`): then only what was quoted is ordered.
 """
 
 from __future__ import annotations
@@ -373,6 +374,9 @@ def try_award(ctx: Ctx, sourcing_ref: str, *, force: bool = False) -> list[int] 
     )
     if not rfqs or any(r.status == RFQStatus.AWARDED for r in rfqs):
         return None
+    closed = (RFQStatus.WITHDRAWN, RFQStatus.EXPIRED, RFQStatus.DECLINED)
+    if _superseded(rfqs) and all(r.status in closed for r in rfqs):
+        return None  # nobody is left to answer, and the newer plan buys what is needed
     rfq_ids = [r.id for r in rfqs]
     pending_counter = ctx.session.scalar(
         select(func.count())
@@ -402,7 +406,13 @@ def try_award(ctx: Ctx, sourcing_ref: str, *, force: bool = False) -> list[int] 
     return _award(ctx, rfqs)
 
 
+def _superseded(rfqs: list[RFQ]) -> bool:
+    """A newer morning plan withdrew what this event had not sent yet."""
+    return any(r.status == RFQStatus.WITHDRAWN for r in rfqs)
+
+
 def _award(ctx: Ctx, rfqs: list[RFQ]) -> list[int]:
+    superseded = _superseded(rfqs)
     run = ctx.session.get(PlanRun, rfqs[0].plan_run_id) if rfqs[0].plan_run_id else None
     plan_lines = list(run.lines) if run else []
     lines = [ln for r in rfqs for ln in _rfq_lines(ctx, r)]
@@ -472,8 +482,9 @@ def _award(ctx: Ctx, rfqs: list[RFQ]) -> list[int]:
         )
         name = products[pid].name
         if not a.lines:
-            # Nobody quoted anything usable: fall back to the plan's own price-list line.
-            for p in pls:
+            # Nobody quoted anything usable: fall back to the plan's own price-list line,
+            # unless a newer plan has decided about this product since.
+            for p in [] if superseded else pls:
                 key = (p["supplier_id"], p["branch_id"])
                 orders[key].append(
                     NewLine(
@@ -488,7 +499,8 @@ def _award(ctx: Ctx, rfqs: list[RFQ]) -> list[int]:
                 origin_of.setdefault(key, "plan")
             rej = ", ".join(f"{sup_names.get(r.supplier_id)}: {r.reason}" for r in a.rejected)
             reasoning.append(
-                f"{name}: no usable quote ({rej or 'none received'}); price-list order kept"
+                f"{name}: no usable quote ({rej or 'none received'}); "
+                + ("left to the newer plan" if superseded else "price-list order kept")
             )
             continue
         for al in a.lines:
@@ -508,7 +520,7 @@ def _award(ctx: Ctx, rfqs: list[RFQ]) -> list[int]:
     # Price-list lines the morning plan held back because, without the sourced
     # products, their order was below the supplier's minimum: they join the awarded
     # order to the same supplier and branch, or go on their own.
-    held = (run.summary.get("held_lines") or []) if run else []
+    held = (run.summary.get("held_lines") or []) if run and not superseded else []
     for p in held:
         key = (p["supplier_id"], p["branch_id"])
         orders[key].append(
@@ -528,7 +540,7 @@ def _award(ctx: Ctx, rfqs: list[RFQ]) -> list[int]:
         q.status = QuoteStatus.ACCEPTED if q.id in won else QuoteStatus.REJECTED
     winners = {q.supplier_id for q in quotes if q.id in won}
     for r in rfqs:
-        if r.status not in (RFQStatus.DECLINED,):
+        if r.status not in (RFQStatus.DECLINED, RFQStatus.WITHDRAWN):
             r.status = RFQStatus.AWARDED if r.supplier_id in winners else RFQStatus.EXPIRED
     audit(
         ctx,

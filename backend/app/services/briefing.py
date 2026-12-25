@@ -71,6 +71,12 @@ def owner_facts(ctx: Ctx, run: PlanRun) -> dict[str, Any]:
     if pending:
         top = "; ".join(f"#{a.id} {a.summary}" for a in pending[:3])
         items.append(f"{len(pending)} actions wait for your approval: {top}.")
+    withdrawn = run.summary.get("withdrawn_actions") or []
+    if withdrawn:
+        items.append(
+            f"{len(withdrawn)} undecided proposals of older plans were withdrawn: today's plan "
+            "replaces them."
+        )
     if rfqs:
         items.append(f"Requests for quotes out to {len(rfqs)} suppliers ({rfqs[0].sourcing_ref}).")
     if tos:

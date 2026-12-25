@@ -50,6 +50,7 @@ export const ACTION_STATUS = {
   pending_approval: { label: "Awaiting approval", tone: "pending" },
   approved: { label: "Approved", tone: "info" },
   rejected: { label: "Rejected", tone: "neutral" },
+  withdrawn: { label: "Withdrawn", tone: "neutral" },
   forbidden: { label: "Forbidden", tone: "critical" },
   executed: { label: "Done", tone: "success" },
   failed: { label: "Failed", tone: "critical" },
@@ -101,6 +102,7 @@ export const RFQ_STATUS = {
   countered: { label: "Countered", tone: "info" },
   awarded: { label: "Awarded", tone: "success" },
   declined: { label: "Declined", tone: "neutral" },
+  withdrawn: { label: "Withdrawn", tone: "neutral" },
   expired: { label: "Expired", tone: "neutral" },
 } as const satisfies Vocabulary<string>;
 export type RFQStatus = keyof typeof RFQ_STATUS;

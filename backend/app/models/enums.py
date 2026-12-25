@@ -58,6 +58,7 @@ class RFQStatus(enum.StrEnum):
     AWARDED = "awarded"
     DECLINED = "declined"
     EXPIRED = "expired"
+    WITHDRAWN = "withdrawn"  # never sent: a newer morning plan replaced it
 
 
 class QuoteStatus(enum.StrEnum):
@@ -108,6 +109,7 @@ class ActionStatus(enum.StrEnum):
     FORBIDDEN = "forbidden"
     EXECUTED = "executed"
     FAILED = "failed"
+    WITHDRAWN = "withdrawn"  # by the agent, undecided: a newer plan replaced it
 
 
 class PolicyDecision(enum.StrEnum):
