@@ -1,22 +1,24 @@
-"""Transfer candidates between branches, fed to the optimiser as cheap "suppliers".
+"""Transfer candidates between branches: which moves are allowed, how many units, at what
+cost. Which of them happen is the optimiser's choice, against the purchase it could make
+for the same line (`core.optimizer`, "What a transfer is worth").
 
 Two kinds:
 
-- **excess** (balancing): a branch may give only what it holds above its *own* target
-  stock (order-up-to level), so a transfer never pushes the source below the level
-  its service target needs. A candidate exists only when the receiving branch's
-  expected avoided lost margin pays for the move: with D its demand over its cover
-  period (lead time + review) and m = price − cost,
+- **excess** (balancing): a branch may give only what is on its shelf above its *own*
+  target stock (order-up-to level), so a transfer never pushes the source below the level
+  its service target needs, and never promises units that are still on order. A candidate
+  exists only when the move would pay if nothing else could fill the receiving branch:
+  with D its demand over its cover period (lead time + review) and m = price − cost,
 
       A(u) = m · (E[min(D, P + u)] − E[min(D, P)])    (P: its usable position)
 
   must exceed fixed + handling·u. A is concave, so the units where it does form one
-  range [u_lo, u_hi]; the candidate carries it as `min_units` and `max_units`, and the
-  optimiser moves either nothing or an amount inside it. Its `value_per_unit` is 0:
-  the optimiser values the relief through the source branch's holding cost.
-- **expiry_rescue**: units a branch is expected *not* to sell before expiry (from
-  `core.expiry`) can go to a branch that will sell them in time. They are already
-  excluded from the source's usable stock, so moving them costs the source nothing;
+  range [u_lo, u_hi]; the candidate carries it as `min_units` and `max_units`. This is
+  necessary, not sufficient: a purchase may do the same job. Its `value_per_unit` is 0:
+  nothing is saved at the source, which would have sold the stock later.
+- **expiry_rescue**: units of a batch that a branch is expected *not* to sell before it
+  expires (from `core.expiry`) can go to a branch that will sell them in time. They are
+  already excluded from the source's usable stock, so moving them costs the source nothing;
   `value_per_unit` is the unit cost that would otherwise be written off, scaled by the
   probability the destination sells them first. Under FEFO the destination sells
   what it already holds first, *including its own units at risk of expiring*, so the
@@ -26,10 +28,10 @@ Two kinds:
   conservative: a later-dated delivery would in fact sell after the moved batch.)
   Without the at-risk units in S, a branch whose own batch is about to expire looked
   like an empty shelf and received stock it could never sell.
+  Only batches within `RESCUE_HORIZON_DAYS` of expiry are rescued: a write-off predicted
+  further ahead often does not happen, and then moving the units saves nothing.
 
-The optimiser decides how much of each candidate to use: a candidate is a permission
-and a price, not a decision. Quarantined stock never appears here because the
-service never counts it as stock.
+Quarantined stock never appears here because the service never counts it as stock.
 """
 
 from __future__ import annotations
@@ -41,6 +43,11 @@ from dataclasses import dataclass
 
 from app.core.demand_dist import DemandDistribution
 from app.core.optimizer import TransferCandidate
+
+# How far ahead a forecast of unsold stock is good enough to move goods on. In year-long
+# replays 99%, 94% and 89% of the value predicted to expire within 30, 60 and 90 days did;
+# of what was predicted 90 to 180 days ahead only about half did.
+RESCUE_HORIZON_DAYS = 90
 
 
 @dataclass(frozen=True)
@@ -54,10 +61,13 @@ class BranchStock:
     unit_cost: int  # santim
     unit_price: int  # santim
     cover_days: float  # lead time + review period: the horizon a transfer protects
+    on_order: int = 0  # the part of `position` still on its way: it cannot be given away
 
 
 @dataclass(frozen=True)
 class AtRiskStock:
+    """One batch (or part of it) a branch is not expected to sell before it expires."""
+
     product_id: int
     branch_id: int
     units: int  # expected unsold before expiry at this branch
@@ -66,7 +76,8 @@ class AtRiskStock:
 
 
 def excess_units(s: BranchStock) -> int:
-    return max(0, math.floor(s.position - s.target_stock))
+    """What a branch can spare: the stock on its shelf above its own target."""
+    return max(0, math.floor(s.position - s.on_order - s.target_stock))
 
 
 def need_units(s: BranchStock) -> int:
@@ -131,8 +142,10 @@ def transfer_candidates(
     fixed_cost_per_transfer: int = 0,
     transit_days: int = 1,
     min_units: int = 1,
+    min_protected_sales: int = 0,
 ) -> list[TransferCandidate]:
-    """All admissible (product, from, to) transfers with their caps and values."""
+    """All admissible (product, from, to) transfers with their caps and values. A balancing
+    move must protect `min_protected_sales` (santim); a rescue is worth its write-off."""
     by_product: dict[int, list[BranchStock]] = defaultdict(list)
     for s in stock:
         by_product[s.product_id].append(s)
@@ -164,6 +177,8 @@ def transfer_candidates(
                         value_per_unit=0,
                         fixed_cost=fixed_cost_per_transfer,
                         min_units=max(min_units, span[0]),
+                        transit_days=transit_days,
+                        min_protected_sales=min_protected_sales,
                     )
                 )
 
@@ -174,7 +189,7 @@ def transfer_candidates(
         if risk.units < min_units:
             continue
         sell_days = risk.days_left - transit_days
-        if sell_days <= 0:
+        if sell_days <= 0 or risk.days_left > RESCUE_HORIZON_DAYS:
             continue
         for dst in by_product.get(risk.product_id, []):
             if dst.branch_id == risk.branch_id or dst.daily_mean <= 0:
@@ -201,6 +216,7 @@ def transfer_candidates(
                     kind="expiry_rescue",
                     value_per_unit=round(risk.unit_cost * min(1.0, p_sold)),
                     fixed_cost=fixed_cost_per_transfer,
+                    transit_days=transit_days,
                 )
             )
     return out

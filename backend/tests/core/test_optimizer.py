@@ -437,3 +437,147 @@ def test_transfer_minimum_size_is_all_or_nothing() -> None:
     plan = solve_plan([src, dst], [], terms(1), [cand], cfg(0))
     moved = sum(t.units for t in plan.transfers)
     assert moved == 0 or 5 <= moved <= 8
+
+
+# ------------------------------------------------- transfers against the purchase
+
+
+def spare(pid: int, units: int = 60) -> LineDemand:
+    """Branch 1 with `units` more than its own target on the shelf."""
+    d = line(pid, 1, daily=2)
+    return replace(d, position=math.floor(d.target_stock) + units)
+
+
+def move(pid: int, to: int = 2, units: int = 60) -> TransferCandidate:
+    return TransferCandidate(pid, 1, to, units, units, 50, "excess", fixed_cost=40 * ETB)
+
+
+def test_transfer_skipped_when_a_purchase_does_the_job_as_well() -> None:
+    """Six days of stock and a supplier three days away: the shelf never empties, so the
+    move would only save a purchase the budget can afford, for 40 birr of handling."""
+    dst = line(1, 2, daily=5, position=30)
+    lines = [spare(1), dst]
+    plan = solve_plan(lines, [offer(1, p_late=0.0)], terms(1), [move(1)], cfg(1e6))
+    assert plan.transfers == ()
+    assert [ln.branch_id for ln in plan.lines] == [2]
+    # The same move is made when no supplier sells the product.
+    alone = solve_plan(lines, [], terms(1), [move(1)], cfg(1e6))
+    assert [(t.from_branch, t.to_branch) for t in alone.transfers] == [(1, 2)]
+
+
+def test_transfer_chosen_when_the_shelf_empties_before_any_supplier_delivers() -> None:
+    """An empty shelf and six days to the fastest supplier: the move serves those days and
+    the purchase, still worth making, serves the rest."""
+    dst = line(1, 2, daily=5, position=0, lead_time=6)
+    offers = [offer(1, 1, lt=6), offer(1, 2, lt=9)]
+    plan = solve_plan([spare(1), dst], offers, terms(1, 2), [move(1)], cfg(1e6))
+    [t] = plan.transfers
+    assert t.units >= 5 * 6 * 0.8  # most of the wait
+    [bought] = plan.lines
+    assert bought.branch_id == 2
+    # The move arrives first and is credited first; together they are the whole plan.
+    assert t.protected_sales > 0 and bought.protected_sales > 0
+    assert t.protected_sales + bought.protected_sales == pytest.approx(plan.protected_sales, abs=2)
+
+
+def test_surplus_at_the_source_is_not_a_reason_to_move_it() -> None:
+    """Found by the backtest: a branch gave away months of a slow, high-margin product
+    because the model counted the holding it saved and not the stockouts it risked. The
+    surplus sells later where it is, so with a purchase available it stays."""
+    src = replace(line(1, 1, daily=0.2, price=900 * ETB, cost=500 * ETB), position=60)
+    dst = line(1, 2, daily=1, position=10, price=900 * ETB, cost=500 * ETB)
+    o = offer(1, pack=5, price_per_pack=2_500 * ETB, p_late=0.0)
+    plan = solve_plan([src, dst], [o], terms(1), [move(1, units=20)], cfg(1e6))
+    assert plan.transfers == ()
+    assert [ln.branch_id for ln in plan.lines] == [2]
+
+
+def test_transfer_chosen_when_cash_is_short() -> None:
+    """Neither shelf is about to empty. With cash for both lines, both are bought. With
+    cash for one, the line that has a sister branch to ask gets a move first."""
+    dst, other = line(1, 2, daily=5, position=20), line(2, 2, daily=5, position=20)
+    lines, offers = [spare(1, 30), dst, other], [offer(1, p_late=0.0), offer(2, p_late=0.0)]
+    moves = [move(1, units=30)]
+    rich = solve_plan(lines, offers, terms(1), moves, cfg(1e6))
+    assert rich.transfers == ()
+    assert {ln.product_id for ln in rich.lines} == {1, 2}
+    need = next(ln.cost for ln in rich.lines if ln.product_id == 2)
+    poor = solve_plan(lines, offers, terms(1), moves, cfg(need / ETB))
+    assert [(t.product_id, t.to_branch) for t in poor.transfers] == [(1, 2)]
+    assert 2 in {ln.product_id for ln in poor.lines}
+    assert poor.spend <= need
+    without = solve_plan(lines, offers, terms(1), [], cfg(need / ETB))
+    assert poor.protected_sales > without.protected_sales
+
+
+def test_expiry_rescue_happens_although_a_purchase_would_fill_the_shelf() -> None:
+    """The write-off avoided at the source does not depend on the destination's purchase."""
+    dst = line(1, 2, daily=5, position=30)
+    rescue = TransferCandidate(
+        1, 1, 2, 20, 20, 50, "expiry_rescue", value_per_unit=60 * ETB, fixed_cost=40 * ETB
+    )
+    lines = [line(1, 1, daily=0.2, position=5), dst]
+    plan = solve_plan(lines, [offer(1, p_late=0.0)], terms(1), [rescue], cfg(1e6))
+    assert [(t.kind, t.units) for t in plan.transfers] == [("expiry_rescue", 20)]
+    # Not when the units saved are worth less than the trip.
+    cheap = replace(rescue, value_per_unit=1 * ETB)
+    assert solve_plan(lines, [offer(1, p_late=0.0)], terms(1), [cheap], cfg(1e6)).transfers == ()
+
+
+@pytest.mark.parametrize("budget", [0, 9_000, 25_000, 1_000_000])
+def test_budget_lots_and_source_limits_hold_with_transfers(budget: int) -> None:
+    lines: list[LineDemand] = []
+    offers: list[SupplierOffer] = []
+    moves: list[TransferCandidate] = []
+    for p in range(1, 13):
+        lines += [
+            spare(p),
+            line(p, 2, daily=2 + p % 5, position=p % 7),
+            line(p, 3, daily=1 + p % 4, position=p % 5),
+        ]
+        offers.append(offer(p, 1 + p % 2, moq=2, lt=3 + p % 4))
+        moves += [move(p, 2), move(p, 3)]
+    supp = terms(1, 2, mov=4_000 * ETB)
+    plan = solve_plan(lines, offers, supp, moves, cfg(budget))
+    assert plan.status == "optimal"
+    assert plan.transfers  # the case is about transfers and purchases together
+    assert plan.spend == sum(ln.cost for ln in plan.lines) <= budget * ETB
+    assert all(o.value >= 4_000 * ETB for o in plan.orders)
+    assert all(ln.packs >= 2 for ln in plan.lines)
+    given: dict[int, int] = {}
+    for t in plan.transfers:
+        given[t.product_id] = given.get(t.product_id, 0) + t.units
+    assert all(units <= 60 for units in given.values())
+    # A branch that gives a product away does not buy it in the same plan.
+    assert not {(ln.product_id, ln.branch_id) for ln in plan.lines} & {(p, 1) for p in given}
+
+
+def test_transfer_that_protects_too_little_is_not_made() -> None:
+    lines = [spare(1), line(1, 2, daily=1, position=6)]
+    [t] = solve_plan(lines, [], terms(1), [move(1)], cfg(0)).transfers
+    ask = replace(move(1), min_protected_sales=t.protected_sales)
+    assert solve_plan(lines, [], terms(1), [ask], cfg(0)).transfers == (t,)
+    ask = replace(move(1), min_protected_sales=1_000_000 * ETB)
+    assert solve_plan(lines, [], terms(1), [ask], cfg(0)).transfers == ()
+
+
+def test_curve_with_transfers_never_goes_down() -> None:
+    lines = [x for p in range(1, 9) for x in (spare(p), line(p, 2, daily=2 + p % 5, position=p))]
+    offers, moves = [offer(p, lt=5) for p in range(1, 9)], [move(p) for p in range(1, 9)]
+    budgets = [0, 5_000 * ETB, 10_000 * ETB, 20_000 * ETB, 60_000 * ETB]
+    curve = marginal_value_curve(lines, offers, terms(1), moves, cfg(0), budgets)
+    assert curve[0].spend == 0 and curve[0].protected_sales > 0  # transfers need no cash
+    assert all(b.objective >= a.objective for a, b in itertools.pairwise(curve))
+
+
+def test_reproducible_plan_does_not_depend_on_the_clock() -> None:
+    """Stopped early by work done, not by time: the same unfinished plan both times."""
+    lines = [line(p, b, daily=1 + (p * 5 + b) % 7) for p in range(1, 30) for b in (1, 2, 3)]
+    offers = [
+        offer(p, s, price_per_pack=(650 + 17 * s + p) * ETB) for p in range(1, 30) for s in (1, 2)
+    ]
+    supp = terms(1, 2, mov=9_000 * ETB)
+    config = replace(cfg(60_000), reproducible=True, time_limit_s=0.5, relative_gap=0.0)
+    a = solve_plan(lines, offers, supp, [], config)
+    b = solve_plan(lines, offers, supp, [], config)
+    assert a.lines == b.lines and a.objective == b.objective
