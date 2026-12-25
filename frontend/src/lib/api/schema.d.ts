@@ -1365,6 +1365,8 @@ export interface components {
             units: number;
             /** Deadline */
             deadline: string | null;
+            /** Not Before */
+            not_before?: string | null;
         };
         /** ExpiryRiskOut */
         ExpiryRiskOut: {

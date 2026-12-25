@@ -239,6 +239,39 @@ def test_expiry_risk_lists_return_deadlines(
     assert soon["actions"]
 
 
+def test_expiry_risk_names_each_batch_s_own_supplier(
+    app_engine: Engine, tenant: uuid.UUID, client: TestClient
+) -> None:
+    """The list is ordered by value at risk, the batches by id: they were paired by
+    position, so most rows showed another batch's supplier and return deadline."""
+    with tenant_session(tenant, app_engine) as s:
+        suppliers = list(s.scalars(select(Supplier).order_by(Supplier.id)))
+        b = s.scalars(select(Batch).where(Batch.supplier_id.is_not(None))).first()
+        assert b is not None
+        for i, sup in enumerate(suppliers):  # the last one has the most at risk
+            s.add(
+                Batch(tenant_id=b.tenant_id, product_id=b.product_id, branch_id=b.branch_id,
+                      supplier_id=sup.id, lot_number=f"PAIR-{i}", qty=4000 * (i + 1),
+                      expiry_date=NOW.date() + timedelta(days=50), unit_cost=b.unit_cost,
+                      received_at=NOW, status=BatchStatus.AVAILABLE, created_at=NOW)
+            )  # fmt: skip
+        want = {
+            f"PAIR-{i}": (
+                sup.id,
+                sup.name,
+                (NOW.date() + timedelta(days=50 - sup.return_window_days)).isoformat(),
+            )
+            for i, sup in enumerate(suppliers)
+        }
+    rows = client.get("/api/v1/expiry/risk").json()
+    got = {
+        r["lot_number"]: (r["supplier_id"], r["supplier_name"], r["return_deadline"])
+        for r in rows
+        if r["lot_number"] in want
+    }
+    assert len(want) >= 3 and got == want
+
+
 def test_backtest_endpoint_and_cache(client: TestClient) -> None:
     r = client.get("/api/v1/backtest", params={"products": 4, "service_level": 0.95})
     assert r.status_code == 200, r.text

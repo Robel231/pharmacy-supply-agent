@@ -42,12 +42,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.core.demand_dist import DemandDistribution
+from app.core.expiry import RESCUE_HORIZON_DAYS
 from app.core.optimizer import TransferCandidate
-
-# How far ahead a forecast of unsold stock is good enough to move goods on. In year-long
-# replays 99%, 94% and 89% of the value predicted to expire within 30, 60 and 90 days did;
-# of what was predicted 90 to 180 days ahead only about half did.
-RESCUE_HORIZON_DAYS = 90
 
 
 @dataclass(frozen=True)

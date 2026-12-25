@@ -105,7 +105,9 @@ const EXPIRY_COLUMNS: Column<ExpiryRiskOut>[] = [
           <div className="truncate">{ACTION_LABEL[a.kind] ?? a.kind}</div>
           <div className="text-xs text-muted-foreground">
             recovers {formatETB(a.value)}
-            {a.deadline && ` · by ${formatDate(a.deadline)}`}
+            {a.not_before
+              ? ` · plan can move it from ${formatDate(a.not_before)}`
+              : a.deadline && ` · by ${formatDate(a.deadline)}`}
           </div>
         </div>
       );

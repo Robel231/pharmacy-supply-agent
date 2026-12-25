@@ -6,9 +6,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.core.expiry import BatchInfo, DailyDemand, assess_batches
+from app.core.expiry import RESCUE_HORIZON_DAYS, BatchInfo, DailyDemand, assess_batches
 from app.core.rebalance import (
-    RESCUE_HORIZON_DAYS,
     AtRiskStock,
     BranchStock,
     avoided_margin,
@@ -260,3 +259,13 @@ def test_minimum_protected_sales_applies_to_balancing_not_to_rescues() -> None:
         ("excess", 15_000),
         ("expiry_rescue", 0),
     ]
+
+
+def test_a_transfer_far_ahead_says_from_which_day_the_plan_makes_it() -> None:
+    demand = {(1, 1): DailyDemand(0.05, 0.2), (1, 2): DailyDemand(3.0, 2.0)}
+    for days in (RESCUE_HORIZON_DAYS, RESCUE_HORIZON_DAYS + 30):
+        batch = BatchInfo(1, 1, 1, 60, TODAY + timedelta(days=days), 7000, 9000)
+        [a] = assess_batches([batch], demand, TODAY)
+        [move] = [x for x in a.actions if x.kind == "transfer"]
+        early = days > RESCUE_HORIZON_DAYS
+        assert move.not_before == (TODAY + timedelta(days=30) if early else None)

@@ -663,6 +663,8 @@ class ExpiryActionOut(BaseModel):
     value: int
     units: int
     deadline: date | None
+    # The plan does not act on it before this day: the forecast is too uncertain until then.
+    not_before: date | None = None
 
 
 class ExpiryRiskOut(BaseModel):

@@ -16,7 +16,9 @@ earlier batch itself expires unsold).
 nothing (which recovers nothing), then ranked:
 
 - `transfer` to the branch that would sell the most of them before expiry (after a
-  transit day), worth their expected sales there at full price less handling;
+  transit day), worth their expected sales there at full price less handling. The plan
+  makes such a move only within `RESCUE_HORIZON_DAYS` of expiry, so an earlier one says
+  from which day (`not_before`);
 - `return` to the supplier while its return window is open (returns are accepted
   until `return_window_days` before expiry), worth cost × credit %;
 - `discount` the whole remaining batch: a markdown lifts demand (default 30% off,
@@ -37,6 +39,11 @@ from typing import Literal
 from app.core.demand_dist import DemandDistribution
 
 ActionKind = Literal["transfer", "return", "discount", "write_off"]
+
+# How far ahead a forecast of unsold stock is good enough to move goods on. In year-long
+# replays 99%, 94% and 89% of the value predicted to expire within 30, 60 and 90 days did;
+# of what was predicted 90 to 180 days ahead only about half did.
+RESCUE_HORIZON_DAYS = 90
 
 
 @dataclass(frozen=True)
@@ -66,6 +73,7 @@ class ExpiryAction:
     units: int
     deadline: date | None
     detail: dict[str, float | int | str] = field(default_factory=dict)
+    not_before: date | None = None  # too early to act on the forecast until this day
 
 
 @dataclass(frozen=True)
@@ -194,6 +202,8 @@ def _actions(
                     "transfer", value, units,
                     b.expiry_date - timedelta(days=cfg.transit_days + 7),
                     {"to_branch": best[1], "expected_sold": round(best[0], 1)},
+                    not_before=b.expiry_date - timedelta(days=RESCUE_HORIZON_DAYS)
+                    if days_left > RESCUE_HORIZON_DAYS else None,
                 )
             )  # fmt: skip
 

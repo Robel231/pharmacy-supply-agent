@@ -2,8 +2,9 @@
 can still be done (transfer, return to the supplier before its return window closes,
 discount, write off) and the deadlines.
 
-Demand per line is the mean and standard deviation of the last 56 days of recorded
-sales: cheap enough to answer a page load. The morning plan uses the full forecast
+Demand per line is the mean and standard deviation of the last 56 days, leaving out days
+on which the branch recorded no sales at all (unknown, not zero, as in the plan): cheap
+enough to answer a page load. The morning plan uses the full forecast
 (`services/planning.py`) for the same assessment.
 """
 
@@ -20,6 +21,7 @@ from app.core.expiry import BatchInfo, DailyDemand, ExpiryConfig, assess_batches
 from app.models import Batch, Branch, Product, Sale, Supplier
 from app.models.enums import BatchStatus
 from app.services.context import Ctx
+from app.services.stock import recorded_days
 
 LOOKBACK_DAYS = 56
 
@@ -46,9 +48,12 @@ def expiry_risk(ctx: Ctx, today: date, horizon_days: int = 365) -> list[dict[str
         select(Sale).where(Sale.product_id.in_(pids), Sale.day >= start, Sale.day < today)
     ):
         series[(s.product_id, s.branch_id)][s.day] = s.units
+    known: dict[int, list[date]] = defaultdict(list)
+    for bid, day in recorded_days(ctx.session, start, today):
+        known[bid].append(day)
     demand: dict[tuple[int, int], DailyDemand] = {}
     for key, by_day in series.items():
-        xs = [float(by_day.get(start + timedelta(days=i), 0)) for i in range(LOOKBACK_DAYS)]
+        xs = [float(by_day.get(day, 0)) for day in known[key[1]]]
         demand[key] = DailyDemand(statistics.fmean(xs), statistics.pstdev(xs))
     # Usable stock per line, of every batch (not only those near expiry).
     stock: dict[tuple[int, int], int] = defaultdict(int)
@@ -78,20 +83,19 @@ def expiry_risk(ctx: Ctx, today: date, horizon_days: int = 365) -> list[dict[str
             )
         )
     lots = {b.id: b.lot_number for b in batches}
-    out: list[dict[str, Any]] = []
-    for a, info in zip(
-        assess_batches(
-            infos,
-            demand,
-            today,
-            stock_by_branch=dict(stock),
-            config=ExpiryConfig(handling_cost_per_unit=ctx.settings.transfer_handling_cost),
-        ),
+    info_of = {i.batch_id: i for i in infos}
+    assessed = assess_batches(
         infos,
-        strict=True,
-    ):
+        demand,
+        today,
+        stock_by_branch=dict(stock),
+        config=ExpiryConfig(handling_cost_per_unit=ctx.settings.transfer_handling_cost),
+    )
+    out: list[dict[str, Any]] = []
+    for a in assessed:  # by value at risk, not in the order of `infos`
         if not a.at_risk:
             continue
+        info = info_of[a.batch_id]
         p = products[a.product_id]
         sup = suppliers.get(info.supplier_id) if info.supplier_id else None
         out.append(
@@ -115,7 +119,13 @@ def expiry_risk(ctx: Ctx, today: date, horizon_days: int = 365) -> list[dict[str
                     (info.return_deadline - today).days if info.return_deadline else None
                 ),
                 "actions": [
-                    {"kind": x.kind, "value": x.value, "units": x.units, "deadline": x.deadline}
+                    {
+                        "kind": x.kind,
+                        "value": x.value,
+                        "units": x.units,
+                        "deadline": x.deadline,
+                        "not_before": x.not_before,
+                    }
                     for x in a.actions
                 ],
             }
