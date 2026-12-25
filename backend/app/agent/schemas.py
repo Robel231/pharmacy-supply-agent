@@ -13,7 +13,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class EmailDraft(BaseModel):
@@ -21,6 +21,13 @@ class EmailDraft(BaseModel):
 
     subject: str = Field(description="Email subject. Keep the [reference] token exactly as given.")
     body: str = Field(description="Plain-text email body, signed as the pharmacy.")
+
+    @field_validator("body")
+    @classmethod
+    def _real_line_breaks(cls, v: str) -> str:
+        """The model sometimes escapes line breaks twice, so the JSON decodes to a
+        literal backslash-n. An email never needs one: turn it into a line break."""
+        return v.replace("\\r\\n", "\n").replace("\\n", "\n")
 
 
 class ParsedLine(BaseModel):
