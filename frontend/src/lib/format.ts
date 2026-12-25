@@ -50,39 +50,62 @@ export function formatPercent(ratio: number, digits = 0): string {
   return `${(ratio * 100).toFixed(digits)}%`;
 }
 
+const oneDecimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+
+/** Units that may be fractional, such as a forecast mean: `3.5`, `0.4`, `<0.1`, `128`. */
+export function formatUnits(n: number): string {
+  if (n > 0 && n < 0.05) return "<0.1";
+  return (Math.abs(n) < 10 ? oneDecimal : int).format(n);
+}
+
+/** A multiplier as its effect: `1.23` → `+23%`, `0.55` → `−45%`. */
+export function formatEffect(multiplier: number): string {
+  const pct = Math.round((multiplier - 1) * 100);
+  return `${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct)}%`;
+}
+
 function toDate(value: string | number | Date): Date {
   return value instanceof Date ? value : new Date(value);
 }
 
+// Building a formatter costs about a millisecond and a table formats hundreds of dates,
+// so each is built once.
+const dateFmt = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TIME_ZONE,
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const dayShortFmt = new Intl.DateTimeFormat(LOCALE, { timeZone: TIME_ZONE, day: "numeric", month: "short" });
+const dateTimeFmt = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TIME_ZONE,
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+const isoDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE });
+
+function format(fmt: Intl.DateTimeFormat, value: string | number | Date): string {
+  const d = toDate(value);
+  // `format` throws on an invalid date, which would take the page down with it
+  return Number.isNaN(d.getTime()) ? "Invalid Date" : fmt.format(d);
+}
+
 /** `18 Dec 2026` (Addis day). */
 export function formatDate(value: string | number | Date): string {
-  return toDate(value).toLocaleDateString(LOCALE, {
-    timeZone: TIME_ZONE,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  return format(dateFmt, value);
 }
 
 /** `18 Dec` (Addis day), for axes. */
 export function formatDayShort(value: string | number | Date): string {
-  return toDate(value).toLocaleDateString(LOCALE, {
-    timeZone: TIME_ZONE,
-    day: "numeric",
-    month: "short",
-  });
+  return format(dayShortFmt, value);
 }
 
 /** `18 Dec, 09:42` (Addis time). */
 export function formatDateTime(value: string | number | Date): string {
-  return toDate(value).toLocaleString(LOCALE, {
-    timeZone: TIME_ZONE,
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+  return format(dateTimeFmt, value);
 }
 
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
@@ -103,9 +126,8 @@ export function formatRelative(value: string | number | Date, now: number = Date
 
 /** Whole days from now until `value` (negative when past), on Addis calendar days. */
 export function daysUntil(value: string | number | Date, now: number = Date.now()): number {
-  const day = (d: Date) =>
-    Date.parse(d.toLocaleDateString("en-CA", { timeZone: TIME_ZONE }) + "T00:00:00Z");
-  return Math.round((day(toDate(value)) - day(new Date(now))) / 86_400_000);
+  const day = (v: string | number | Date) => Date.parse(`${format(isoDayFmt, v)}T00:00:00Z`);
+  return Math.round((day(value) - day(now)) / 86_400_000);
 }
 
 export function initials(name: string): string {
