@@ -22,7 +22,7 @@ No migration.
 - Stock, orders and transfers are read live, through the functions the planner uses
   (`services/stock.py`, `services/demand_signals.py`, both moved out of `planning.py`).
 - With no snapshot, or one older than 7 days, the first reader computes one with the planner's
-  own `load_inputs`, behind a per-tenant lock. That takes 20 to 60 s, once.
+  own `load_inputs`, behind a per-tenant lock. That took 24 s on my machine, once.
 - Integration tests compare the page with `load_inputs` line by line.
 
 ## Definitions
