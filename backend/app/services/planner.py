@@ -28,6 +28,7 @@ from sqlalchemy import func, select
 
 from app.core.sourcing import ProductBuy, needs_rfq
 from app.models import PlanRun, Supplier, SupplierProduct
+from app.services import inventory
 from app.services import orders as orders_service
 from app.services import sourcing as sourcing_service
 from app.services import transfers as transfers_service
@@ -176,6 +177,7 @@ def morning_plan(
         time_limit_s=time_limit_s,
         curve_time_limit_s=curve_time_limit_s,
     )
+    inventory.save_snapshot(ctx, report.inputs)
     probe_pt = next((c for c in report.curve if c.budget == probe), None)
     needs = max(probe_pt.spend if probe_pt else 0, report.plan.spend)
     run = store_plan(
