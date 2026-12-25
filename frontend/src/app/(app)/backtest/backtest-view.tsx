@@ -8,6 +8,7 @@ import { KpiCard, KpiGrid } from "@/components/kpi-card";
 import { Panel } from "@/components/page";
 import { ErrorState, LoadingBlock } from "@/components/states";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { useBacktest } from "@/lib/api/queries";
 import type { BacktestArm, BacktestOut } from "@/lib/api/types";
@@ -147,7 +148,8 @@ export function BacktestView() {
   const [slDraft, setSlDraft] = useState(0.95);
   const [budget, setBudget] = useState<number | null>(null);
   const [budgetDraft, setBudgetDraft] = useState<number | null>(null);
-  const q = useBacktest({ serviceLevel, weeklyBudget: budget });
+  const [transfers, setTransfers] = useState(true);
+  const q = useBacktest({ serviceLevel, weeklyBudget: budget, transfers });
   const r = q.data;
   // the habit baseline's cash is the weekly budget of a run without an explicit budget
   const [habitBudget, setHabitBudget] = useState<number | null>(null);
@@ -227,6 +229,22 @@ export function BacktestView() {
             onCommit={(v) => setBudget(v)}
           />
         </div>
+        <label className="mt-5 flex items-center justify-between gap-4 border-t pt-4">
+          <span className="space-y-0.5">
+            <span className="block text-xs font-medium">Transfers between branches</span>
+            <span className="block text-xs text-muted-foreground">
+              {transfers
+                ? "The agent may move stock from a branch that can spare it. Turn off to see it buy only."
+                : "The agent only buys from suppliers. Turn on to let it move stock between branches."}
+            </span>
+          </span>
+          <Switch
+            checked={transfers}
+            onCheckedChange={setTransfers}
+            disabled={q.isFetching}
+            aria-label="Transfers between branches"
+          />
+        </label>
         {!r && q.isFetching && (
           <p className="mt-4 text-xs text-muted-foreground">The first run prepares 90 days of forecasts; it takes about 20 seconds.</p>
         )}
