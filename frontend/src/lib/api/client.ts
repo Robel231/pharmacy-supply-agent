@@ -1,5 +1,4 @@
 import createClient, { type Middleware } from "openapi-fetch";
-import { API_OPERATIONS } from "./paths.generated";
 import type { paths } from "./schema";
 
 /**
@@ -70,9 +69,4 @@ export async function unwrap<T>(
     detailMessage(detail) ?? `${response.status} ${response.statusText || "error"}`,
     detail,
   );
-}
-
-/** Whether the backend's schema (as last generated) has this operation, e.g. `"GET /api/v1/orders"`. */
-export function hasOperation(op: string): boolean {
-  return (API_OPERATIONS as readonly string[]).includes(op);
 }

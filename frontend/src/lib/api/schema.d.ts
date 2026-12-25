@@ -685,6 +685,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Inventory
+         * @description One row per product and branch, highest stockout risk first. For branch staff
+         *     `branch_id` is always their own branch, whatever they ask for.
+         */
+        get: operations["list_inventory_api_v1_inventory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/{product_id}/{branch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Inventory Line
+         * @description Batches, open orders and transfers, the demand forecast with what drives it, and
+         *     what the latest morning plan did with this line.
+         */
+        get: operations["get_inventory_line_api_v1_inventory__product_id___branch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/jobs/{name}": {
         parameters: {
             query?: never;
@@ -982,6 +1024,41 @@ export interface components {
             /** Total Money */
             total_money: number;
         };
+        /** BatchLineOut */
+        BatchLineOut: {
+            /** Batch Id */
+            batch_id: number;
+            /** Lot Number */
+            lot_number: string;
+            /**
+             * Expiry Date
+             * Format: date
+             */
+            expiry_date: string;
+            /** Days Left */
+            days_left: number;
+            /** Qty */
+            qty: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "available" | "quarantined" | "expired";
+            /** Supplier */
+            supplier: string | null;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** Value */
+            value: number;
+            /**
+             * Expected Unsold
+             * @description Null when the batch cannot be sold
+             */
+            expected_unsold: number | null;
+        };
         /** Body_receiving_confirm_api_v1_receiving__po_id__confirm_post */
         Body_receiving_confirm_api_v1_receiving__po_id__confirm_post: {
             /** Extraction */
@@ -1126,6 +1203,33 @@ export interface components {
             /** Value Per Birr */
             value_per_birr: number;
         };
+        /** DemandEventOut */
+        DemandEventOut: {
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "holiday" | "fasting" | "season" | "weather";
+            /** Name */
+            name: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Multiplier
+             * @description Learned effect on this product's daily demand
+             */
+            multiplier: number;
+        };
         /** EnqueueOut */
         EnqueueOut: {
             /** Name */
@@ -1209,6 +1313,26 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** ForecastDayOut */
+        ForecastDayOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Mean */
+            mean: number;
+            /**
+             * Low
+             * @description 10th percentile of the day's demand
+             */
+            low: number;
+            /**
+             * High
+             * @description 90th percentile of the day's demand
+             */
+            high: number;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1226,6 +1350,159 @@ export interface components {
              * @enum {string}
              */
             database: "ok" | "unreachable";
+        };
+        /** InventoryDetailOut */
+        InventoryDetailOut: {
+            line: components["schemas"]["InventoryLineOut"];
+            /** Strength */
+            strength: string;
+            /** Form */
+            form: string;
+            /** Unit Cost */
+            unit_cost: number;
+            /** Unit Price */
+            unit_price: number;
+            /** Service Level */
+            service_level: number;
+            /** Safety Stock */
+            safety_stock: number;
+            /**
+             * Cover Period Days
+             * @description Lead time + review period, days
+             */
+            cover_period_days: number;
+            /** Batches */
+            batches: components["schemas"]["BatchLineOut"][];
+            /** Orders */
+            orders: components["schemas"]["OpenOrderLineOut"][];
+            /** Transfers */
+            transfers: components["schemas"]["OpenTransferLineOut"][];
+            forecast: components["schemas"]["LineForecastOut"];
+            plan: components["schemas"]["LinePlanOut"] | null;
+            /** Sales Through */
+            sales_through: string | null;
+        };
+        /** InventoryLineOut */
+        InventoryLineOut: {
+            /** Product Id */
+            product_id: number;
+            /** Product */
+            product: string;
+            /** Generic */
+            generic: string;
+            /** Sku */
+            sku: string;
+            /** Category */
+            category: string;
+            /**
+             * Unit
+             * @description What one unit is, e.g. strip or bottle
+             */
+            unit: string;
+            /** Is Essential */
+            is_essential: boolean;
+            /** Is Controlled */
+            is_controlled: boolean;
+            /** Branch Id */
+            branch_id: number;
+            /** Branch */
+            branch: string;
+            /**
+             * Abc
+             * @enum {string}
+             */
+            abc: "A" | "B" | "C";
+            /**
+             * Xyz
+             * @enum {string}
+             */
+            xyz: "X" | "Y" | "Z";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "out" | "below_reorder" | "ok" | "overstocked";
+            /**
+             * Stockout Risk
+             * @description Chance of running out before an order placed today arrives, 0 to 1
+             */
+            stockout_risk: number;
+            /**
+             * On Hand
+             * @description Usable units: not quarantined, not expired
+             */
+            on_hand: number;
+            /**
+             * On Order
+             * @description Units still to come on approved and open orders
+             */
+            on_order: number;
+            /** Quarantined */
+            quarantined: number;
+            /**
+             * Expected To Expire
+             * @description Units on hand not expected to sell in time
+             */
+            expected_to_expire: number;
+            /**
+             * Position
+             * @description On hand + on order - expected to expire
+             */
+            position: number;
+            /**
+             * Daily Mean
+             * @description Forecast units a day, as the plan used it
+             */
+            daily_mean: number;
+            /**
+             * Days Of Cover
+             * @description On hand / daily demand; null at no demand
+             */
+            days_of_cover: number | null;
+            /** Reorder Point */
+            reorder_point: number;
+            /** Target Stock */
+            target_stock: number;
+            /** Nearest Expiry */
+            nearest_expiry: string | null;
+            /**
+             * Stock Value
+             * @description Usable stock at cost, santim
+             */
+            stock_value: number;
+            /**
+             * Daily Sales Value
+             * @description Forecast sales a day at price, santim
+             */
+            daily_sales_value: number;
+        };
+        /** InventoryPageOut */
+        InventoryPageOut: {
+            /** Rows */
+            rows: components["schemas"]["InventoryLineOut"][];
+            /**
+             * Total
+             * @description Lines matching every filter
+             */
+            total: number;
+            /** @description Lines per status, before the status filter */
+            counts: components["schemas"]["StatusCounts"];
+            /**
+             * Stock Value
+             * @description Stock at cost of the counted lines, santim
+             */
+            stock_value: number;
+            /**
+             * Forecast As Of
+             * Format: date
+             * @description Day the forecasts and policies were computed
+             */
+            forecast_as_of: string;
+            /**
+             * Sales Through
+             * @description Last day with recorded sales
+             */
+            sales_through: string | null;
         };
         /** JobOut */
         JobOut: {
@@ -1264,6 +1541,78 @@ export interface components {
          * @enum {string}
          */
         JobStatus: "queued" | "running" | "succeeded" | "failed" | "dead";
+        /** LineForecastOut */
+        LineForecastOut: {
+            /**
+             * Made On
+             * Format: date
+             */
+            made_on: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "holt" | "fallback" | "zero";
+            /** History */
+            history: components["schemas"]["SalesDayOut"][];
+            /** Days */
+            days: components["schemas"]["ForecastDayOut"][];
+            /**
+             * Weekday Profile
+             * @description Monday first; 1.0 is an average day
+             */
+            weekday_profile: number[];
+            /** Events */
+            events: components["schemas"]["DemandEventOut"][];
+            /**
+             * Drivers
+             * @description The events from today on, strongest effect first
+             */
+            drivers: components["schemas"]["DemandEventOut"][];
+            /**
+             * Recent Daily Mean
+             * @description Average of the last 28 days, without unrecorded and stocked-out days
+             */
+            recent_daily_mean: number | null;
+            /**
+             * Wape
+             * @description Daily forecast error on a 28-day holdout
+             */
+            wape: number | null;
+            /**
+             * Wape Weekly
+             * @description Weekly forecast error on the same holdout
+             */
+            wape_weekly: number | null;
+            /**
+             * Summary
+             * @description What drives the forecast, in words
+             */
+            summary: string;
+        };
+        /** LinePlanOut */
+        LinePlanOut: {
+            /** Plan Run Id */
+            plan_run_id: number;
+            /**
+             * Plan Date
+             * Format: date
+             */
+            plan_date: string;
+            /** Is Today */
+            is_today: boolean;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "buy" | "transfer" | "deferred" | "none";
+            /** Reason */
+            reason: string;
+            buy: components["schemas"]["PlanLine"] | null;
+            deferred: components["schemas"]["DeferredLine"] | null;
+            /** Transfers */
+            transfers: components["schemas"]["PlanTransfer"][];
+        };
         /** LoginIn */
         LoginIn: {
             /** Email */
@@ -1331,6 +1680,45 @@ export interface components {
             extra_margin: number;
             /** Products */
             products: string[];
+        };
+        /** OpenOrderLineOut */
+        OpenOrderLineOut: {
+            /** Po Id */
+            po_id: number;
+            /** Reference */
+            reference: string;
+            /** Supplier */
+            supplier: string;
+            status: components["schemas"]["POStatus"];
+            /**
+             * Units
+             * @description Units still to arrive
+             */
+            units: number;
+            /** Expected At */
+            expected_at: string | null;
+            /**
+             * Counted
+             * @description Whether `on_order` includes it (drafts are not)
+             */
+            counted: boolean;
+        };
+        /** OpenTransferLineOut */
+        OpenTransferLineOut: {
+            /** Transfer Order Id */
+            transfer_order_id: number;
+            /** Reference */
+            reference: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /** Other Branch */
+            other_branch: string;
+            status: components["schemas"]["TransferStatus"];
+            /** Units */
+            units: number;
         };
         /** OrderDetail */
         OrderDetail: {
@@ -1953,6 +2341,21 @@ export interface components {
              */
             force: boolean;
         };
+        /** SalesDayOut */
+        SalesDayOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Units
+             * @description Null when the branch recorded no sales that day
+             */
+            units: number | null;
+            /** Stocked Out */
+            stocked_out: boolean;
+        };
         /** SettingsIn */
         SettingsIn: {
             /** Weekly Budget */
@@ -2032,6 +2435,17 @@ export interface components {
             service_levels: {
                 [key: string]: unknown;
             };
+        };
+        /** StatusCounts */
+        StatusCounts: {
+            /** Out */
+            out: number;
+            /** Below Reorder */
+            below_reorder: number;
+            /** Ok */
+            ok: number;
+            /** Overstocked */
+            overstocked: number;
         };
         /** SupplierOut */
         SupplierOut: {
@@ -3416,6 +3830,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReceivingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_inventory_api_v1_inventory_get: {
+        parameters: {
+            query?: {
+                branch_id?: number | null;
+                /** @description Words in the name or SKU */
+                q?: string;
+                /** @description A, or AX */
+                abc?: string;
+                status?: ("out" | "below_reorder" | "ok" | "overstocked") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_inventory_line_api_v1_inventory__product_id___branch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: number;
+                branch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryDetailOut"];
                 };
             };
             /** @description Validation Error */

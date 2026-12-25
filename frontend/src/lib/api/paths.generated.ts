@@ -13,6 +13,8 @@ export const API_OPERATIONS = [
   "GET /api/v1/briefings/today",
   "GET /api/v1/chat/{conversation_id}",
   "GET /api/v1/expiry/risk",
+  "GET /api/v1/inventory",
+  "GET /api/v1/inventory/{product_id}/{branch_id}",
   "GET /api/v1/jobs",
   "GET /api/v1/llm/usage",
   "GET /api/v1/mail",

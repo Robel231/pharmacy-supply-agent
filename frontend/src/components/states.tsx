@@ -1,11 +1,10 @@
 "use client";
 
-import { CloudOff, type LucideIcon, PlugZap, RotateCw, SearchX, TriangleAlert } from "lucide-react";
+import { CloudOff, type LucideIcon, RotateCw, SearchX, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ApiError, hasOperation } from "@/lib/api/client";
-import { CAPABILITIES, type CapabilityKey } from "@/lib/api/expected";
+import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 
 interface StateFrameProps {
@@ -120,57 +119,4 @@ export function LoadingRows({ rows = 5, className }: { rows?: number; className?
 
 export function LoadingBlock({ height = 240, className }: { height?: number; className?: string }) {
   return <Skeleton className={cn("w-full", className)} style={{ height }} aria-busy="true" aria-label="Loading" />;
-}
-
-/**
- * A section whose backend feature has not landed yet. It names the feature and, on
- * request, the operations it expects, and never shows made-up numbers in their place.
- */
-export function PendingEndpoint({
-  needs,
-  children,
-  compact,
-  className,
-}: {
-  needs: CapabilityKey | CapabilityKey[];
-  children?: ReactNode;
-  compact?: boolean;
-  className?: string;
-}) {
-  const keys = Array.isArray(needs) ? needs : [needs];
-  const caps = keys.map((k) => CAPABILITIES[k]);
-  const ops = caps.flatMap((c) => c.operations);
-  const available = ops.filter(hasOperation);
-  const label = caps.map((c) => c.label).join(" · ");
-  return (
-    <StateFrame
-      icon={PlugZap}
-      compact={compact}
-      className={className}
-      title={available.length === ops.length ? "API ready, screen not wired yet" : "Not connected yet"}
-    >
-      <p>
-        {children ?? (
-          <>
-            This section fills in when the backend serves <span className="text-foreground">{label}</span>.
-          </>
-        )}
-      </p>
-      <details className="mt-2 text-left text-xs">
-        <summary className="cursor-pointer text-center text-muted-foreground/80 select-none hover:text-foreground">
-          Expected endpoints
-        </summary>
-        <ul className="mt-2 space-y-0.5 rounded-md border bg-subtle px-3 py-2 font-mono text-[11px]">
-          {ops.map((op) => (
-            <li key={op} className="flex items-center justify-between gap-3">
-              <span className="break-all">{op}</span>
-              <span className={hasOperation(op) ? "text-success-ink" : "text-muted-foreground"}>
-                {hasOperation(op) ? "in schema" : "missing"}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </details>
-    </StateFrame>
-  );
 }
