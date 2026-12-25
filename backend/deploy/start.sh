@@ -20,6 +20,7 @@ fi
 
 uvicorn app.main:app --host 0.0.0.0 --port 8077 --proxy-headers --forwarded-allow-ips='*' &
 python -m app.worker --schedule &
+python -m app.worker &  # a second one, so supplier replies do not wait behind a running plan
 python -m app.simulator --interval 10 --delay 20 &
 if [ -n "${TELEGRAM_BOT_TOKEN:-}" ]; then
   python -m app.telegram &
