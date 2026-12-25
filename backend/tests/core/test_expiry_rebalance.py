@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
 
 from app.core.expiry import BatchInfo, DailyDemand, assess_batches
-from app.core.rebalance import AtRiskStock, BranchStock, avoided_margin, transfer_candidates
+from app.core.rebalance import (
+    RESCUE_HORIZON_DAYS,
+    AtRiskStock,
+    BranchStock,
+    avoided_margin,
+    transfer_candidates,
+)
 
 TODAY = date(2026, 12, 18)
 
@@ -135,7 +142,7 @@ def test_excess_transfers_only_from_stock_above_target() -> None:
     from1 = next(c for c in excess if c.from_branch == 1 and c.to_branch == 2)
     assert from1.source_available == 60
     assert from1.max_units == 45  # destination need
-    assert from1.value_per_unit == 0  # the optimiser values relief via the source's holding cost
+    assert from1.value_per_unit == 0  # nothing is saved at the source
     # Nothing goes to a branch already at or above target.
     assert all(c.to_branch == 2 for c in excess)
 
@@ -214,3 +221,42 @@ def test_balancing_transfer_only_when_avoided_margin_beats_its_cost() -> None:
     # Without a fixed cost even a one-unit move can pay.
     [free] = transfer_candidates(high, handling_cost_per_unit=50, fixed_cost_per_transfer=0)
     assert free.min_units == 1
+
+
+def test_stock_on_order_cannot_be_given_away() -> None:
+    """Found by the backtest: a branch with an empty shelf and a delivery on its way was
+    asked to give units it did not have yet."""
+    full, short = stock(1, 100, 40, 2), stock(2, 5, 50, 4)
+    assert transfer_candidates([replace(full, on_order=100), short]) == []
+    [c] = transfer_candidates([replace(full, on_order=35), short])
+    assert c.source_available == 25  # 65 on the shelf, 40 of them its own target
+
+
+def test_rescue_only_within_the_horizon_the_forecast_is_good_for() -> None:
+    rows = [stock(1, 0, 10, 0.2), stock(2, 0, 30, 3)]
+    for days, expected in ((RESCUE_HORIZON_DAYS, 1), (RESCUE_HORIZON_DAYS + 1, 0)):
+        risk = [AtRiskStock(1, 1, units=20, days_left=days, unit_cost=7000)]
+        assert len(transfer_candidates(rows, risk)) == expected
+
+
+def test_each_batch_at_risk_is_judged_by_its_own_expiry() -> None:
+    """Two batches of one product, 10 and 60 days from expiry: a branch selling one a day
+    can take about nine units of the first and nearly all of the second."""
+    rows = [stock(1, 0, 10, 0.1), stock(2, 0, 0, 1)]
+    risk = [
+        AtRiskStock(1, 1, units=30, days_left=10, unit_cost=7000),
+        AtRiskStock(1, 1, units=30, days_left=60, unit_cost=7000),
+    ]
+    first, second = transfer_candidates(rows, risk)
+    assert 6 <= first.max_units <= 9
+    assert second.max_units >= 28
+
+
+def test_minimum_protected_sales_applies_to_balancing_not_to_rescues() -> None:
+    rows = [stock(1, 100, 40, 2), stock(2, 5, 50, 4)]
+    risk = [AtRiskStock(1, 1, units=20, days_left=30, unit_cost=7000)]
+    cands = transfer_candidates(rows, risk, min_protected_sales=15_000)
+    assert [(c.kind, c.min_protected_sales) for c in cands] == [
+        ("excess", 15_000),
+        ("expiry_rescue", 0),
+    ]

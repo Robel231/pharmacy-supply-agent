@@ -290,12 +290,12 @@ def load_inputs(
     lines: dict[LineKey, LineInfo] = {}
     demands: list[LineDemand] = []
     branch_stock: list[BranchStock] = []
-    at_risk: list[AtRiskStock] = []
-    risk_days: dict[LineKey, int] = {}
-    for a in expiry:
-        if a.expected_unsold >= 1 and a.days_left > 0:
-            key = (a.product_id, a.branch_id)
-            risk_days[key] = min(risk_days.get(key, a.days_left), a.days_left)
+    at_risk = [
+        AtRiskStock(a.product_id, a.branch_id, round(a.expected_unsold), a.days_left,
+                    products[a.product_id].unit_cost)
+        for a in expiry
+        if a.expected_unsold >= 1 and a.days_left > 0
+    ]  # fmt: skip
     for key, fc in forecasts.items():
         pid, bid = key
         p = products[pid]
@@ -347,16 +347,16 @@ def load_inputs(
                 p.unit_cost,
                 p.unit_price,
                 cover,
+                on_order=on_order.get(key, 0),
             )
         )
-        if expiring >= 1 and key in risk_days:
-            at_risk.append(AtRiskStock(pid, bid, expiring, risk_days[key], p.unit_cost))
 
     transfers = transfer_candidates(
         branch_stock,
         at_risk,
         handling_cost_per_unit=settings.transfer_handling_cost,
         fixed_cost_per_transfer=settings.transfer_fixed_cost,
+        min_protected_sales=settings.transfer_min_protected,
     )
     budget_value = settings.weekly_budget if budget is None else budget
     config = PlanConfig(

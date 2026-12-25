@@ -1,6 +1,6 @@
-"""The buying plan: what to buy, from whom, for which branch, and what to transfer,
-under a cash budget. Solved with Google OR-Tools in two stages, transfers first (the
-design's "transfers before purchases"), then buying.
+"""The buying plan: what to buy, from whom, for which branch, and what to move between
+branches instead, under a cash budget. One model, solved with Google OR-Tools' CP-SAT:
+every line picks at most one way to fill its shelf, a purchase, a transfer or both.
 
 The value of a stock level
 --------------------------
@@ -23,56 +23,14 @@ costs Σ_k c_ref·r·(k/d̄)/365 ≈ H(L) at annual holding rate r. This makes t
 unit expensive exactly when it would sit for months (a price break on a slow line)
 and cheap for fast movers. f is concave: E[(D − L)+] and L² are convex.
 
-Stage 1: transfers (MILP, OR-Tools' SCIP through pywraplp)
------------------------------------------------------------
-    x[c] ∈ ℤ≥0     units moved by transfer candidate c (from rebalance.py)
-    t[c] ∈ {0,1}   c happens (when it has a fixed cost per transfer or a minimum size)
-    max  Σ_lines f(L) − Σ_c (handling_c − rescued_c) · x[c] − Σ_c fixed_c · t[c]
-    L = position + Σ_{c into b} x[c] − Σ_{c out of b, excess} x[c]
-    Σ x over one source ≤ what it holds above its own target (or will expire unsold
-    there), each x[c] ≤ the destination's need, min_c · t[c] ≤ x[c] ≤ max_c · t[c]
-    (rebalance.py sets [min_c, max_c] to the sizes whose avoided lost margin at the
-    destination pays for the move).
-f enters through its chords at breakpoints on demand quantiles: since f is concave
-the chord slopes decrease, so a maximising solver fills the segments in order and no
-binaries are needed. A transfer out of an overstocked branch lowers that branch's H,
-which is how relieving it is valued. Transfers are "a cheap supplier with a small
-handling cost": they only use stock the source does not need, so they run first.
+What a purchase is worth
+------------------------
+A purchase k is a supplier s, a price tier and a number of packs: the pack counts run
+from the MOQ (and each tier's minimum, all-units discounts) up to the shelf-life cap,
+enumerated in full when short and on a grid of demand quantiles when long (see
+`_candidate_packs`). Bought at stock level P its value is exact:
 
-Stage 2: buying (CP-SAT, on the stock levels after the transfers)
-------------------------------------------------------------------
-Each line has a set of purchase candidates k = (supplier s, price tier, packs): the
-pack counts run from the MOQ (and each tier's minimum, all-units discounts) up to the
-shelf-life cap, enumerated in full when short and on a grid of demand quantiles when
-long (see `_candidate_packs`). Every candidate's value is exact:
-
-    g_k = f(L₀ + units_k) − f(L₀) − (price_k − c_ref·units_k) − e_s·units_k − risk_s
-
-    z_k ∈ {0,1}    candidate k is bought;   o[s,b] ∈ {0,1}  an order goes to s for b
-    max  Σ g_k z_k
-    one per line   Σ_{k ∈ line} z_k ≤ 1
-    budget         Σ cost_k z_k ≤ budget                              (santim, exact)
-    min order      z_k ≤ o[s,b];  Σ_{k ∈ (s,b)} cost_k z_k ≥ MOV_s · o[s,b]
-    shelf life     units_k ≤ d̄·(shelf_s − sell margin) − L₀ (built into the candidates;
-                   offers whose cap is below the MOQ are dropped)
-
-Minimum lots on slow lines. f charges a level L its holding until it sells out, but
-credits only the sales inside the protection period. When an offer's minimum lot
-q = MOQ·pack takes longer than that to sell (a pack of 100 on a line selling one a
-day), the pharmacy holds that lot whenever it buys it: its sell-through holding is
-the price of stocking the line at all, not of buying *this week*. What buying now
-costs over waiting is holding the lot for longer, about
-c_ref·r/365 · q · max(cover days, days until the stock on hand falls to the cover
-need). So each option gets the credit
-
-    λ_s = max(0, H(L₀ + q) − H(L₀) − c_ref·r/365 · q · shift days)
-
-added to every one of its candidates (zero for any lot that sells within the period,
-so fast lines are unchanged; units above the minimum lot still pay full holding). An
-offer whose minimum lot cannot pay for its own holding over its life,
-q·(w·m − premium − e_s) ≤ H(q), is excluded as `moq_exceeds_need`. Without the
-credit, a lumpy line is not bought until its shelf is empty, and runs out during
-the lead time (found by the backtest, see `core.backtest`).
+    g_k(P) = f(P + units_k) − f(P) − (price_k − c_ref·units_k) − e_s·units_k − risk_s + λ_s
 
 e_s is the expiry risk per unit (c_ref · P(the marginal unit is unsold at the
 supplier's guaranteed expiry less the sell margin)); risk_s the supplier risk cost
@@ -81,7 +39,86 @@ supplier's guaranteed expiry less the sell margin)); risk_s the supplier risk co
   + w·m · (E[lost during LT_s] − E[lost during LT_fastest])
 
 the expected stockout cost of a late delivery plus the lost sales a slower supplier
-causes compared with the fastest one, from lead times measured in its history.
+causes compared with the fastest one, from lead times measured in its history. Sales
+lost before even the fastest supplier can deliver are the same for every purchase, so
+none of them is charged for them. A transfer can still save them (below).
+
+λ_s is the credit for minimum lots on slow lines. f charges a level L its holding until
+it sells out, but credits only the sales inside the protection period. When an offer's
+minimum lot q = MOQ·pack takes longer than that to sell (a pack of 100 on a line selling
+one a day), the pharmacy holds that lot whenever it buys it: its sell-through holding is
+the price of stocking the line at all, not of buying *this week*. What buying now
+costs over waiting is holding the lot for longer, about
+c_ref·r/365 · q · max(cover days, days until the stock on hand falls to the cover
+need). So
+
+    λ_s = max(0, H(P + q) − H(P) − c_ref·r/365 · q · shift days)
+
+(zero for any lot that sells within the period, so fast lines are unchanged; units above
+the minimum lot still pay full holding). An offer whose minimum lot cannot pay for its
+own holding over its life, q·(w·m − premium − e_s) ≤ H(q), is excluded as
+`moq_exceeds_need`. Without the credit, a lumpy line is not bought until its shelf is
+empty, and runs out during the lead time (found by the backtest, see `core.backtest`).
+
+What a transfer is worth
+------------------------
+Moving u units to a line at level P is not worth f(P + u) − f(P): most of that is what
+this week's purchase would have earned on the same shelf. Judged against doing nothing,
+transfers win lines that a purchase fills just as well, and the backtest lost money on
+them. What the units really change is
+
+  1. the two branches' books, whatever else happens:
+         U = (rescued − handling)·u − fixed − w·m · (S_src(P_src) − S_src(P_src − u))
+     `rescued` is the write-off avoided per unit (expiry rescue only); the last term is
+     the sales the source gives up (balancing only, and small: it gives only what is
+     above its target). The source is *not* credited with the holding it saves: the same
+     surplus puts off its next order and the risk of running out that comes with it, which
+     f does not see because it ends with the cover period. Crediting the one without
+     charging the other made branches give away slow, high-margin stock they missed a
+     month later (found by the backtest);
+  2. the days before the purchase arrives. With W the measured lead time of the line's
+     best purchase, the units serve sales in the meantime that no purchase can:
+         B = w·m · (E[(D_W − P)+] − E[(D_W − P − u)+]) − the same over the transit days;
+  3. the cash the purchase would have cost, which other lines can use.
+
+So, with V = max(0, max_k g_k(P)) the best purchase, a move is worth at most
+
+    alone                         V + U        it does the purchase's work and no more: the
+                                               purchase is put off a week, not avoided
+    with a purchase beside it     V + U + B    the shelf is served sooner as well
+
+and never more than if nothing else could fill the line, which must itself be positive
+for the move to be considered at all:
+
+    f(P + u) − f(P) + U − lost in transit      (+ g_k(P + u) for a purchase k beside it,
+                                               + the sales saved before the fastest
+                                                 supplier could deliver, which g forgives)
+
+A line no supplier can fill has no V: only the second bound applies.
+
+Point 3 needs no estimate of what cash is worth. A move alone costs 0 in the budget row
+and a purchase costs its price, so when the budget binds the solver sees what the freed
+cash earns on other lines; when it does not, a move alone beats the purchase only if
+U > 0.
+
+The model
+---------
+    z_k ∈ {0,1}    candidate k (purchase, transfer or both) is chosen, worth v_k
+    o[s,b] ∈ {0,1} an order goes to supplier s for branch b
+    y_l ∈ {0,1}    line l gives away excess stock
+    max  Σ v_k z_k
+    one per line   Σ_{k ∈ line l} z_k + y_l ≤ 1          (a giver is not refilled)
+    budget         Σ cost_k z_k ≤ budget                              (santim, exact)
+    min order      Σ_{k ∈ line, s} z_k ≤ o[s,b];  Σ_{k ∈ (s,b)} cost_k z_k ≥ MOV_s · o[s,b]
+    source         Σ units_k z_k ≤ what the source can spare, for each kind of move;
+                   z_k ≤ y_source for a move of excess
+    shelf life     units_k ≤ d̄·(shelf_s − sell margin) − P (built into the candidates;
+                   offers whose cap is below the MOQ are dropped)
+
+A move and a purchase on one line are one candidate because their values do not add up:
+the purchase is worth less on a shelf the move has already filled. That limits a line to
+one source per plan. The sizes of a move are a short list (`_transfer_sizes`), and
+candidates that move more units for no more value are left out.
 
 Why this shape. Each line's candidates are the exact convex hull of its options, so
 the relaxation is tight and the only hard coupling is the budget and the minimum
@@ -89,20 +126,25 @@ order values; a quantity-and-on/off formulation (packs q ≤ M·y) leaves the LP
 to pay a sliver of each fixed cost and was 10x slower to prove. Candidates that lose
 more than `filler_loss_max` of their cost are dropped: a purchase never pays for
 itself below that, and the few slightly-negative ones that remain are what lets an
-order reach its supplier's minimum. CP-SAT with several workers solves the seed
-scenario (≈900 lines, ≈1,000 candidates, 18 supplier-branch orders) to a 0.2% gap in
-about a second; every cost is an integer in santim, so the budget and the minimum
-order values hold exactly. Stage 1 has continuous chord segments, which suits an
-LP-based MILP solver.
+order reach its supplier's minimum. Every cost is an integer in santim, so the budget and
+the minimum order values hold exactly. The full catalogue (939 lines, about 2,400
+candidates) is proven to a 0.2% gap in two to four seconds of search with 8 workers; SCIP
+needed 4 to more than 15 on the same model.
+
+What this leaves out. The plan sees one week. A source that gives stock away reorders
+sooner, so under a cash shortage that never ends, part of the cash a move frees is owed
+back later. That is the likely reason transfers still lose a little in the backtest at
+half cash. And V is the line's best purchase as if cash allowed it: a move to a line the
+budget would have skipped anyway is still capped at V + U, which is conservative about
+sales it protects early.
 
 Outputs: plan lines with a machine-readable "why" (binding constraints, rejected
 alternatives), transfers, lines left unfunded and why, and `marginal_value_curve`,
-which re-solves stage 2 at several budgets (warm-started from the previous plan).
+which re-solves the model at several budgets (warm-started from the previous plan).
 """
 
 from __future__ import annotations
 
-import itertools
 import math
 import time
 from collections import defaultdict
@@ -110,7 +152,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from ortools.linear_solver import pywraplp
 from ortools.sat.python import cp_model
 
 from app.core.demand_dist import DemandDistribution
@@ -185,6 +226,9 @@ class TransferCandidate:
     fixed_cost: int = 0  # santim per transfer line: packing, paperwork, the trip
     # Move nothing or at least this many (below it the move does not pay for itself).
     min_units: int = 0
+    transit_days: float = 1.0  # until the units are on the destination's shelf
+    # Do not bother staff with a move that protects less than this (santim of sales).
+    min_protected_sales: int = 0
 
 
 @dataclass(frozen=True)
@@ -193,7 +237,11 @@ class PlanConfig:
     holding_rate_annual: float = 0.25
     essential_weight: float = 1.5
     min_sell_margin_days: int = 30
-    time_limit_s: float = 10.0  # for both stages together
+    # Share of today's sales already made when the plan runs: 0 for the morning plan, 1
+    # for a plan made at closing time, which has one selling day less to wait for
+    # anything it orders or moves.
+    sold_today: float = 0.0
+    time_limit_s: float = 10.0
     tail_sigmas: float = 4.0
     # A purchase that loses more than this share of its cost is never considered, not
     # even as filler to reach a supplier's minimum order value.
@@ -201,9 +249,12 @@ class PlanConfig:
     # Stop once the solution is proven within this fraction of the optimum. Tight
     # budgets make the model a knapsack whose last 0.1% is slow to *prove*, not to find.
     relative_gap: float = 0.002
-    num_workers: int = 8  # CP-SAT search workers (stage 2)
+    num_workers: int = 8  # CP-SAT search workers
+    # Stop on CP-SAT's deterministic clock (work done), not on the wall clock: with one
+    # worker the same input then gives the same plan on any machine under any load. The
+    # backtest needs that; the live plan needs an answer in time.
+    reproducible: bool = False
     random_seed: int = 0
-    transfer_solver: str = "SCIP"  # OR-Tools MILP backend for stage 1: SCIP, HIGHS, CBC
     log_search: bool = False
 
 
@@ -333,6 +384,19 @@ class _Line:
         """f(L) = w·m·S(L) − H(L)."""
         return self.wm * self.dist.expected_sales(level) - self.hold_coef * level * level
 
+    def lost(self, days: float, level: float) -> float:
+        """w·m·E[(D over `days` − level)+]: weighted margin lost before `days` are over
+        when nothing arrives in the meantime."""
+        if days <= 0:
+            return 0.0
+        d = self.d
+        dist = DemandDistribution.of(d.daily_mean * days, d.daily_std * math.sqrt(days))
+        return self.wm * dist.expected_shortage(level)
+
+    def at(self, position: int) -> _Line:
+        """The same line (same reference cost and margin) at another stock level."""
+        return replace(self, d=replace(self.d, position=position), offers=[], excluded=[])
+
     @property
     def need_units(self) -> int:
         return max(0, math.ceil(self.d.target_stock - self.d.position))
@@ -347,19 +411,59 @@ class _Option:
     risk_cost: float
     expiry_risk_unit: float
     lot_credit: float = 0.0  # λ_s: see "Minimum lots on slow lines" in the module docstring
-    candidates: list[_Candidate] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class _Purchase:
+    """This many packs from this offer at this price tier."""
+
+    option: _Option = field(repr=False)
+    tier: PriceTier
+    packs: int
+    cost: int  # santim
+    gain: float  # santim, from the stock level it is bought at
+
+    @property
+    def units(self) -> int:
+        return self.packs * self.option.offer.pack_size
+
+    @property
+    def choice(self) -> tuple[int, int, int]:
+        return (self.option.offer.supplier_id, self.tier.min_packs, self.packs)
+
+
+@dataclass(frozen=True)
+class _Move:
+    """This many units by one transfer candidate."""
+
+    index: int  # into the list of transfer candidates
+    transfer: TransferCandidate
+    units: int
+    gain: float  # santim
 
 
 @dataclass(frozen=True)
 class _Candidate:
-    """One way to buy for a line: this many packs from this offer at this price tier."""
+    """One way to fill a line: a purchase, a transfer, or both."""
 
     var: cp_model.IntVar
-    packs: int
-    tier: PriceTier
-    cost: int  # santim
-    gain: float  # objective contribution when chosen (santim)
-    option: _Option = field(repr=False)
+    line: _Line = field(repr=False)  # at the stock level after the transfer
+    purchase: _Purchase | None
+    move: _Move | None
+
+    @property
+    def cost(self) -> int:
+        return self.purchase.cost if self.purchase else 0
+
+    @property
+    def gain(self) -> float:
+        return (self.purchase.gain if self.purchase else 0.0) + (
+            self.move.gain if self.move else 0.0
+        )
+
+    @property
+    def key(self) -> LineKey:
+        return (self.line.d.product_id, self.line.d.branch_id)
 
 
 def _obtainable_unit_prices(
@@ -389,15 +493,20 @@ def _line_economics(d: LineDemand, offers: Sequence[SupplierOffer], cfg: PlanCon
     return _Line(d=d, dist=dist, c_ref=c_ref, wm=weight * margin, hold_coef=hold_coef)
 
 
+def _lead_time_demand(d: LineDemand, o: SupplierOffer, sold_today: float) -> DemandDistribution:
+    """Demand until an order placed now arrives, from the supplier's measured lead times."""
+    days = max(o.lead_time_mean - sold_today, 0.0)
+    return DemandDistribution.of(
+        d.daily_mean * days,
+        math.sqrt(days * d.daily_std**2 + d.daily_mean**2 * o.lead_time_std**2),
+    )
+
+
 def _risk_cost(line: _Line, o: SupplierOffer, fastest_lt: float) -> float:
     d = line.d
     if line.wm <= 0 or d.daily_mean <= 0:
         return 0.0
-    lt = max(o.lead_time_mean, 0.0)
-    lt_dist = DemandDistribution.of(
-        d.daily_mean * lt,
-        math.sqrt(lt * d.daily_std**2 + d.daily_mean**2 * o.lead_time_std**2),
-    )
+    lt_dist = _lead_time_demand(d, o, 0.0)
     p_out = lt_dist.prob_at_least(d.position + 1)
     late = o.p_late * line.wm * d.daily_mean * o.mean_delay_when_late * p_out
     fast_dist = DemandDistribution.of(
@@ -424,57 +533,6 @@ def _expiry_risk_per_unit(line: _Line, o: SupplierOffer, sellable_days: float) -
 # --------------------------------------------------------------------------- solve
 
 
-class _Model:
-    """A thin builder over pywraplp. Rows and objective coefficients are set directly,
-    which is much faster than building Python expression trees for ~10k variables."""
-
-    def __init__(self, cfg: PlanConfig) -> None:
-        solver = pywraplp.Solver.CreateSolver(cfg.transfer_solver)
-        if solver is None:
-            raise RuntimeError(f"OR-Tools solver {cfg.transfer_solver!r} is not available")
-        self.s: pywraplp.Solver = solver
-        self.inf: float = solver.infinity()
-        self.obj: pywraplp.Objective = solver.Objective()
-        self.obj.SetMaximization()
-        self.n_bool = 0
-        if cfg.log_search:
-            self.s.EnableOutput()
-        self.params = pywraplp.MPSolverParameters()
-        self.params.SetDoubleParam(pywraplp.MPSolverParameters.RELATIVE_MIP_GAP, cfg.relative_gap)
-
-    def int_var(self, ub: float, name: str) -> pywraplp.Variable:
-        return self.s.IntVar(0, ub, name)
-
-    def bool_var(self, name: str) -> pywraplp.Variable:
-        self.n_bool += 1
-        return self.s.BoolVar(name)
-
-    def num_var(self, ub: float, name: str) -> pywraplp.Variable:
-        return self.s.NumVar(0, ub, name)
-
-    def row(
-        self, lb: float, ub: float, terms: Sequence[tuple[pywraplp.Variable, float]]
-    ) -> pywraplp.Constraint:
-        ct = self.s.Constraint(lb, ub)
-        for v, c in terms:
-            ct.SetCoefficient(v, ct.GetCoefficient(v) + c)
-        return ct
-
-    def gain(self, v: pywraplp.Variable, coeff: float) -> None:
-        if coeff:
-            self.obj.SetCoefficient(v, self.obj.GetCoefficient(v) + coeff)
-
-    def solve(self, deadline: float) -> str:
-        left = max(0.2, deadline - time.perf_counter())
-        self.s.SetTimeLimit(round(left * 1000))
-        code = self.s.Solve(self.params)
-        if code == pywraplp.Solver.OPTIMAL:
-            return "optimal"
-        if code == pywraplp.Solver.FEASIBLE:
-            return "feasible"
-        return "no_solution"
-
-
 def solve_plan(
     demands: Sequence[LineDemand],
     offers: Sequence[SupplierOffer],
@@ -482,298 +540,142 @@ def solve_plan(
     transfers: Sequence[TransferCandidate],
     config: PlanConfig,
 ) -> Plan:
-    """Build and solve the buying plan (see the module docstring for the formulation)."""
+    """Build and solve the plan (see the module docstring for the formulation)."""
     t0 = time.perf_counter()
-    prep = _prepare(demands, offers, suppliers, transfers, config, t0 + config.time_limit_s)
-    plan, _ = _plan_for(prep, config, t0 + config.time_limit_s, None, t0)
+    model = _PlanModel(demands, offers, suppliers, transfers, config)
+    plan, _ = model.plan(config, t0 + config.time_limit_s, None, t0)
     return plan
 
 
-@dataclass
-class _Prepared:
-    """Everything that does not depend on the budget: stage 1 and the stage-2 model."""
-
-    terms: dict[int, SupplierTerms]
-    lines: dict[LineKey, _Line]  # stock levels after the transfers
-    start_position: dict[LineKey, int]  # stock levels before them
-    transfers: list[TransferCandidate]
-    moved: list[int]
-    transfer_value: float
-    transfer_status: str
-    transfer_ms: int
-    buy: _BuyModel
-
-
-def _prepare(
-    demands: Sequence[LineDemand],
-    offers: Sequence[SupplierOffer],
-    suppliers: Sequence[SupplierTerms],
-    transfers: Sequence[TransferCandidate],
-    config: PlanConfig,
-    deadline: float,
-) -> _Prepared:
-    t0 = time.perf_counter()
-    terms = {s.supplier_id: s for s in suppliers}
-    offers_by_product: dict[int, list[SupplierOffer]] = defaultdict(list)
-    for o in offers:
-        if o.supplier_id in terms and o.tiers:
-            offers_by_product[o.product_id].append(o)
-    before: dict[LineKey, _Line] = {
-        (d.product_id, d.branch_id): _line_economics(
-            d, offers_by_product.get(d.product_id, []), config
-        )
-        for d in demands
-    }
-    valid_transfers = [
-        c
-        for c in transfers
-        if c.max_units > 0
-        and c.source_available > 0
-        and (c.product_id, c.to_branch) in before
-        and (c.product_id, c.from_branch) in before
-        and c.from_branch != c.to_branch
-    ]
-
-    # Stage 1: transfers, before buying.
-    moved, transfer_value, transfer_status = _solve_transfers(
-        before, valid_transfers, config, deadline
-    )
-    shift: dict[LineKey, int] = defaultdict(int)
-    for c, units in zip(valid_transfers, moved, strict=True):
-        shift[(c.product_id, c.to_branch)] += units
-        if c.kind == "excess":
-            shift[(c.product_id, c.from_branch)] -= units
-    lines = {
-        key: _line_economics(
-            replace(line.d, position=line.d.position + shift[key]),
-            offers_by_product.get(key[0], []),
-            config,
-        )
-        if shift.get(key)
-        else line
-        for key, line in before.items()
-    }
-    transfer_ms = round((time.perf_counter() - t0) * 1000)
-
-    # Stage 2's model, on the stock levels after the transfers.
-    buy = _BuyModel(lines, offers_by_product, terms, config)
-    return _Prepared(
-        terms=terms,
-        lines=lines,
-        start_position={key: line.d.position for key, line in before.items()},
-        transfers=valid_transfers,
-        moved=moved,
-        transfer_value=transfer_value,
-        transfer_status=transfer_status,
-        transfer_ms=transfer_ms,
-        buy=buy,
-    )
-
-
-def _plan_for(
-    prep: _Prepared,
-    config: PlanConfig,
-    deadline: float,
-    hint: list[_Candidate] | None,
-    t0: float,
-) -> tuple[Plan, list[_Candidate]]:
-    """Solve stage 2 at `config.budget` and turn the result into a plan."""
-    buy = prep.buy.solve(config, deadline, hint)
-    status = buy.status
-    if prep.transfer_status == "feasible" and status == "optimal":
-        status = "feasible"
-    stats = {
-        "lines": len(prep.lines),
-        "transfer_candidates": len(prep.transfers),
-        "transfer_ms": prep.transfer_ms,
-        **prep.buy.stats,
-        "solve_ms": buy.solve_ms,
-    }
-    plan = _extract(
-        prep.lines,
-        prep.start_position,
-        buy.chosen,
-        prep.transfers,
-        prep.moved,
-        {(c.product_id, c.to_branch) for c, u in zip(prep.transfers, prep.moved, strict=True) if u},
-        prep.terms,
-        config,
-        status,
-        prep.transfer_value + buy.objective,
-        buy.gap,
-        stats,
-        t0,
-    )
-    return plan, buy.chosen
-
-
-def _solve_transfers(
-    lines: dict[LineKey, _Line],
-    transfers: list[TransferCandidate],
-    cfg: PlanConfig,
-    deadline: float,
-) -> tuple[list[int], float, str]:
-    """Stage 1: units per transfer candidate, maximising Σ Δf over the lines involved
-    minus handling (per unit and per transfer) plus rescued write-offs. f is concave, so
-    each line's level enters through ordered chord segments (no binaries); only the
-    per-transfer fixed cost needs one."""
-    if not transfers:
-        return [], 0.0, "optimal"
-    m = _Model(cfg)
-    t_in: dict[LineKey, list[int]] = defaultdict(list)
-    t_out: dict[LineKey, list[int]] = defaultdict(list)
-    by_source: dict[tuple[int, int, str], list[int]] = defaultdict(list)
-    xs: list[pywraplp.Variable] = []
-    for i, c in enumerate(transfers):
-        x = m.int_var(c.max_units, f"x_{c.product_id}_{c.from_branch}_{c.to_branch}_{i}")
-        xs.append(x)
-        t_in[(c.product_id, c.to_branch)].append(i)
-        if c.kind == "excess":
-            t_out[(c.product_id, c.from_branch)].append(i)
-        by_source[(c.product_id, c.from_branch, c.kind)].append(i)
-        m.gain(x, c.value_per_unit - c.handling_cost_per_unit)
-        if c.fixed_cost > 0 or c.min_units > 0:
-            z = m.bool_var(f"zt_{i}")
-            m.row(-m.inf, 0, [(x, 1), (z, -c.max_units)])
-            if c.min_units > 0:
-                m.row(0, m.inf, [(x, 1), (z, -min(c.min_units, c.max_units))])
-            m.gain(z, -c.fixed_cost)
-    for idxs in by_source.values():
-        cap = max(transfers[i].source_available for i in idxs)
-        m.row(-m.inf, cap, [(xs[i], 1) for i in idxs])
-
-    for key in t_in.keys() | t_out.keys():
-        line, pos = lines[key], lines[key].d.position
-        lo = max(0, pos - sum(transfers[i].max_units for i in t_out.get(key, [])))
-        hi = pos + sum(transfers[i].max_units for i in t_in.get(key, []))
-        segs: list[tuple[pywraplp.Variable, float]] = []
-        prev_slope = math.inf
-        for a, bnd in itertools.pairwise(_breakpoints(line, lo, hi)):
-            slope = min((line.value(bnd) - line.value(a)) / (bnd - a), prev_slope)
-            prev_slope = slope  # min() keeps the chords concave against rounding
-            sv = m.num_var(bnd - a, f"seg_{key[0]}_{key[1]}_{a}")
-            m.gain(sv, slope)
-            segs.append((sv, 1))
-        level = [(xs[i], -1.0) for i in t_in.get(key, [])]
-        level += [(xs[i], 1.0) for i in t_out.get(key, [])]
-        m.row(pos - lo, pos - lo, segs + level)  # Σ seg = L − lo
-
-    status = m.solve(deadline)
-    if status == "no_solution":
-        return [0] * len(transfers), 0.0, "optimal"
-    units = [round(x.solution_value()) for x in xs]
-    # The value actually added, measured on f itself rather than on its chords.
-    shift: dict[LineKey, int] = defaultdict(int)
-    value = 0.0
-    for c, u in zip(transfers, units, strict=True):
-        if u > 0:
-            shift[(c.product_id, c.to_branch)] += u
-            if c.kind == "excess":
-                shift[(c.product_id, c.from_branch)] -= u
-            value += (c.value_per_unit - c.handling_cost_per_unit) * u - c.fixed_cost
-    for key, delta in shift.items():
-        pos = lines[key].d.position
-        value += lines[key].value(pos + delta) - lines[key].value(pos)
-    return units, value, status
+# CP-SAT's deterministic time units one worker gets through in a second on these models
+# (measured, roughly): keeps a reproducible solve about as long as `time_limit_s` says.
+_WORK_PER_SECOND = 0.4
 
 
 @dataclass
-class _BuyResult:
+class _Solution:
     chosen: list[_Candidate]
-    objective: float
     status: str
     gap: float | None
     solve_ms: int
 
 
-class _BuyModel:
-    """Stage 2: at most one purchase candidate per line, under the budget and the
-    suppliers' minimum order values, as a CP-SAT model (see the module docstring).
-    Built once; `solve` changes only the budget row, so the marginal value curve
-    re-solves the same model at each budget."""
+class _PlanModel:
+    """At most one candidate per line (a purchase, a transfer or both), under the budget,
+    the suppliers' minimum order values and what each source branch can give, as a CP-SAT
+    model (see the module docstring). Built once; `solve` changes only the budget row, so
+    the marginal value curve re-solves the same model at each budget."""
 
     def __init__(
         self,
-        lines: dict[LineKey, _Line],
-        offers_by_product: dict[int, list[SupplierOffer]],
-        terms: dict[int, SupplierTerms],
+        demands: Sequence[LineDemand],
+        offers: Sequence[SupplierOffer],
+        suppliers: Sequence[SupplierTerms],
+        transfers: Sequence[TransferCandidate],
         cfg: PlanConfig,
     ) -> None:
         t0 = time.perf_counter()
-        m = cp_model.CpModel()
-        candidates: list[_Candidate] = []
-        by_order: dict[tuple[int, int], list[_Candidate]] = defaultdict(list)
-        n_options = 0
-        for line in lines.values():
-            d = line.d
-            product_offers = offers_by_product.get(d.product_id, [])
-            useful_top = math.ceil(d.cover_mean + cfg.tail_sigmas * d.cover_std) + 1
-            if not (line.wm > 0 and useful_top > d.position):
-                for o in product_offers:
-                    line.excluded.append((o, "no_need" if line.wm > 0 else "no_margin"))
-                continue
-            fastest = min((o.lead_time_mean for o in product_offers), default=0.0)
-            base = line.value(d.position)
-            line_zs: list[cp_model.IntVar] = []
-            for o in product_offers:
-                opt = _make_option(line, o, useful_top, fastest, cfg)
-                if isinstance(opt, str):
-                    line.excluded.append((o, opt))
-                    continue
-                line.offers.append(opt)
-                for tier, packs in _candidate_packs(line, opt):
-                    units = packs * o.pack_size
-                    cost = packs * tier.price_per_pack
-                    gain = (
-                        line.value(d.position + units)
-                        - base
-                        - (cost - line.c_ref * units)  # price premium over the cheapest
-                        - opt.expiry_risk_unit * units
-                        - opt.risk_cost
-                        + opt.lot_credit
-                    )
-                    if gain <= -cfg.filler_loss_max * cost:
-                        continue  # not worth buying, not even to reach a minimum order
-                    z = m.new_bool_var(f"z_{d.product_id}_{o.supplier_id}_{d.branch_id}_{packs}")
-                    cand = _Candidate(z, packs, tier, cost, gain, opt)
-                    opt.candidates.append(cand)
-                    candidates.append(cand)
-                    by_order[(o.supplier_id, d.branch_id)].append(cand)
-                    line_zs.append(z)
-                if opt.candidates:
-                    n_options += 1
-            if len(line_zs) > 1:
-                m.add_at_most_one(line_zs)  # one supplier, one quantity
-
-        # A placed order must reach the supplier's minimum order value.
-        self.order_vars: dict[tuple[int, int], cp_model.IntVar] = {}
-        for (s, b), cands in by_order.items():
-            mov = terms[s].min_order_value
-            if mov <= 0:
-                continue
-            placed = m.new_bool_var(f"o_{s}_{b}")
-            self.order_vars[(s, b)] = placed
-            for c in cands:
-                m.add_implication(c.var, placed)
-            m.add(
-                cp_model.LinearExpr.weighted_sum([c.var for c in cands], [c.cost for c in cands])
-                >= mov * placed
+        self.terms = {s.supplier_id: s for s in suppliers}
+        offers_by_product: dict[int, list[SupplierOffer]] = defaultdict(list)
+        for o in offers:
+            if o.supplier_id in self.terms and o.tiers:
+                offers_by_product[o.product_id].append(o)
+        self.lines: dict[LineKey, _Line] = {
+            (d.product_id, d.branch_id): _line_economics(
+                d, offers_by_product.get(d.product_id, []), cfg
             )
-        zs = [c.var for c in candidates]
-        costs = [c.cost for c in candidates]
-        self.budget_row = m.add(cp_model.LinearExpr.weighted_sum(zs, costs) <= cfg.budget)
-        m.maximize(cp_model.LinearExpr.weighted_sum(zs, [round(c.gain) for c in candidates]))
-        self.model = m
-        self.candidates = candidates
+            for d in demands
+        }
+        incoming: dict[LineKey, list[tuple[int, TransferCandidate]]] = defaultdict(list)
+        for i, c in enumerate(transfers):
+            src, dst = (c.product_id, c.from_branch), (c.product_id, c.to_branch)
+            if src != dst and src in self.lines and dst in self.lines:
+                incoming[dst].append((i, c))
+        given_up = _source_loss(self.lines, transfers)
+
+        self.model = m = cp_model.CpModel()
+        self.candidates: list[_Candidate] = []
+        choices: dict[LineKey, list[cp_model.IntVar]] = {}
+        n_options = 0
+        for key, line in self.lines.items():
+            line_offers = offers_by_product.get(key[0], [])
+            menu: list[tuple[_Line, _Purchase | None, _Move | None]] = [
+                (line, buy, None) for buy in _purchases(line, line_offers, cfg)
+            ]
+            n_options += len({buy.option.offer.supplier_id for _, buy, _ in menu if buy})
+            menu += _with_transfers(line, line_offers, menu, incoming.get(key, []), given_up, cfg)
+            zs: list[cp_model.IntVar] = []
+            for at, buy, move in menu:
+                z = m.new_bool_var(f"z_{key[0]}_{key[1]}_{len(zs)}")
+                self.candidates.append(_Candidate(z, at, buy, move))
+                zs.append(z)
+            choices[key] = zs
+
+        self.order_vars = self._minimum_orders()
+        self.giving = self._source_limits(choices)
+        for key, zs in choices.items():
+            # A line that gives away excess stock is not refilled by the same plan.
+            gives = [self.giving[key]] if key in self.giving else []
+            if len(zs) + len(gives) > 1:
+                m.add_at_most_one(zs + gives)
+        self.budget_row = m.add(
+            _weighted([(c.var, c.cost) for c in self.candidates if c.purchase]) <= cfg.budget
+        )
+        m.maximize(_weighted([(c.var, round(c.gain)) for c in self.candidates]))
         self.stats = {
+            "lines": len(self.lines),
+            "transfer_candidates": len(transfers),
             "options": n_options,
-            "candidates": len(candidates),
+            "candidates": len(self.candidates),
+            "with_transfer": sum(1 for c in self.candidates if c.move),
             "booleans": len(m.proto.variables),
             "constraints": len(m.proto.constraints),
             "build_ms": round((time.perf_counter() - t0) * 1000),
         }
 
-    def solve(self, cfg: PlanConfig, deadline: float, hint: list[_Candidate] | None) -> _BuyResult:
+    def _minimum_orders(self) -> dict[tuple[int, int], cp_model.IntVar]:
+        """A placed order must reach the supplier's minimum order value."""
+        by_order: dict[tuple[int, int], list[_Candidate]] = defaultdict(list)
+        for c in self.candidates:
+            if c.purchase:
+                by_order[(c.purchase.option.offer.supplier_id, c.key[1])].append(c)
+        out: dict[tuple[int, int], cp_model.IntVar] = {}
+        for (s, b), cands in by_order.items():
+            minimum = self.terms[s].min_order_value
+            if minimum <= 0:
+                continue
+            placed = out[(s, b)] = self.model.new_bool_var(f"o_{s}_{b}")
+            by_line: dict[LineKey, list[cp_model.IntVar]] = defaultdict(list)
+            for c in cands:
+                by_line[c.key].append(c.var)
+            for zs in by_line.values():  # Σ z ≤ o: one row a line, tighter than z ≤ o for each
+                self.model.add_at_most_one([*zs, placed.negated()])
+            self.model.add(_weighted([(c.var, c.cost) for c in cands]) >= minimum * placed)
+        return out
+
+    def _source_limits(
+        self, choices: dict[LineKey, list[cp_model.IntVar]]
+    ) -> dict[LineKey, cp_model.IntVar]:
+        """A source gives at most what it has for each kind of transfer. Returns, for each
+        line that could also be bought or moved for, whether it gives away excess stock."""
+        by_source: dict[tuple[LineKey, TransferKind], list[_Candidate]] = defaultdict(list)
+        for c in self.candidates:
+            if c.move:
+                t = c.move.transfer
+                by_source[((t.product_id, t.from_branch), t.kind)].append(c)
+        giving: dict[LineKey, cp_model.IntVar] = {}
+        for (src, kind), cands in by_source.items():
+            available = max(c.move.transfer.source_available for c in cands if c.move)
+            self.model.add(_weighted([(c.var, c.move.units) for c in cands if c.move]) <= available)
+            if kind == "excess" and choices.get(src):
+                gives = giving[src] = self.model.new_bool_var(f"g_{src[0]}_{src[1]}")
+                for c in cands:
+                    self.model.add_implication(c.var, gives)
+        return giving
+
+    def _solve(
+        self, cfg: PlanConfig, deadline: float, hint: Sequence[_Candidate] | None
+    ) -> _Solution:
         domain = self.budget_row.proto.linear.domain
         domain[len(domain) - 1] = cfg.budget  # the row's domain is [-inf, budget]
         m = self.model
@@ -781,34 +683,200 @@ class _BuyModel:
         if hint is not None:
             # A plan that fits a smaller budget fits this one: start from it.
             chosen = {id(c) for c in hint}
-            orders = {(c.option.offer.supplier_id, c.option.line.d.branch_id) for c in hint}
+            orders = {(c.purchase.option.offer.supplier_id, c.key[1]) for c in hint if c.purchase}
+            givers = {(c.key[0], c.move.transfer.from_branch) for c in hint if c.move}
             for c in self.candidates:
                 m.add_hint(c.var, id(c) in chosen)
-            for sb, ov in self.order_vars.items():
-                m.add_hint(ov, sb in orders)
+            for sb, var in self.order_vars.items():
+                m.add_hint(var, sb in orders)
+            for src, var in self.giving.items():
+                m.add_hint(var, src in givers)
         solver = cp_model.CpSolver()
-        solver.parameters.max_time_in_seconds = max(0.5, deadline - time.perf_counter())
+        if cfg.reproducible:
+            solver.parameters.max_deterministic_time = cfg.time_limit_s * _WORK_PER_SECOND
+        else:
+            solver.parameters.max_time_in_seconds = max(0.5, deadline - time.perf_counter())
         solver.parameters.num_workers = cfg.num_workers
         solver.parameters.random_seed = cfg.random_seed
         solver.parameters.relative_gap_limit = cfg.relative_gap
+        # Every row in the LP, and no probing in presolve: the LP is nearly tight here and
+        # probing removes next to nothing (a quarter faster over 13 paired full-size solves).
+        solver.parameters.linearization_level = 2
+        solver.parameters.cp_model_probing_level = 0
         solver.parameters.log_search_progress = cfg.log_search
         code = solver.solve(m)
         status = {cp_model.OPTIMAL: "optimal", cp_model.FEASIBLE: "feasible"}.get(
             code, "no_solution"
         )
-        chosen_list: list[_Candidate] = []
+        picked: list[_Candidate] = []
         gap: float | None = None
         if status != "no_solution":
-            chosen_list = [c for c in self.candidates if solver.boolean_value(c.var)]
+            picked = [c for c in self.candidates if solver.boolean_value(c.var)]
             value = solver.objective_value
             gap = max(0.0, (solver.best_objective_bound - value) / max(abs(value), 1.0))
-        return _BuyResult(
-            chosen=chosen_list,
-            objective=sum(c.gain for c in chosen_list),
-            status=status,
-            gap=gap,
-            solve_ms=round(solver.wall_time * 1000),
-        )
+        return _Solution(picked, status, gap, round(solver.wall_time * 1000))
+
+    def plan(
+        self, cfg: PlanConfig, deadline: float, hint: Sequence[_Candidate] | None, t0: float
+    ) -> tuple[Plan, list[_Candidate]]:
+        """Solve at `cfg.budget`, starting from `hint`, and turn the result into a plan."""
+        found = self._solve(cfg, deadline, hint)
+        stats = {**self.stats, "solve_ms": found.solve_ms}
+        return _extract(self.lines, found, self.terms, cfg, stats, t0), found.chosen
+
+
+def _weighted(terms: Sequence[tuple[cp_model.IntVar, int]]) -> cp_model.LinearExprT:
+    return cp_model.LinearExpr.weighted_sum([v for v, _ in terms], [w for _, w in terms])
+
+
+def _purchases(line: _Line, offers: Sequence[SupplierOffer], cfg: PlanConfig) -> list[_Purchase]:
+    """Every purchase worth considering for a line at its stock level, with its value.
+    Records the usable offers and the excluded ones (with the reason) on the line."""
+    d = line.d
+    useful_top = math.ceil(d.cover_mean + cfg.tail_sigmas * d.cover_std) + 1
+    if not (line.wm > 0 and useful_top > d.position):
+        line.excluded.extend((o, "no_need" if line.wm > 0 else "no_margin") for o in offers)
+        return []
+    fastest = min((o.lead_time_mean for o in offers), default=0.0)
+    base = line.value(d.position)
+    out: list[_Purchase] = []
+    for o in offers:
+        opt = _make_option(line, o, useful_top, fastest, cfg)
+        if isinstance(opt, str):
+            line.excluded.append((o, opt))
+            continue
+        line.offers.append(opt)
+        for tier, packs in _candidate_packs(line, opt):
+            units = packs * o.pack_size
+            cost = packs * tier.price_per_pack
+            gain = (
+                line.value(d.position + units)
+                - base
+                - (cost - line.c_ref * units)  # price premium over the cheapest
+                - opt.expiry_risk_unit * units
+                - opt.risk_cost
+                + opt.lot_credit
+            )
+            if gain > -cfg.filler_loss_max * cost:  # else not even to reach a minimum order
+                out.append(_Purchase(opt, tier, packs, cost, gain))
+    return out
+
+
+# ----------------------------------------------------------------------- transfers
+
+
+def _source_loss(
+    lines: dict[LineKey, _Line], transfers: Sequence[TransferCandidate]
+) -> dict[LineKey, float]:
+    """Santim of weighted margin per unit a source gives up: the slope of the chord of
+    w·m·S from where it stands down to the most it could give. S is concave, so for any
+    smaller amount this overstates the loss."""
+    asked: dict[LineKey, int] = defaultdict(int)
+    available: dict[LineKey, int] = {}
+    for c in transfers:
+        src = (c.product_id, c.from_branch)
+        if c.kind == "excess" and src in lines:
+            asked[src] += max(0, c.max_units)
+            available[src] = max(available.get(src, 0), c.source_available)
+    out: dict[LineKey, float] = {}
+    for src, units in asked.items():
+        line, position = lines[src], lines[src].d.position
+        most = min(units, available[src], position)
+        if most > 0:
+            kept = line.dist.expected_sales(position - most)
+            out[src] = line.wm * (line.dist.expected_sales(position) - kept) / most
+    return out
+
+
+def _with_transfers(
+    line: _Line,
+    offers: Sequence[SupplierOffer],
+    purchases: Sequence[tuple[_Line, _Purchase | None, _Move | None]],
+    incoming: Sequence[tuple[int, TransferCandidate]],
+    given_up: dict[LineKey, float],
+    cfg: PlanConfig,
+) -> list[tuple[_Line, _Purchase | None, _Move | None]]:
+    """The candidates that move stock into the line: each useful size of each transfer,
+    alone and together with each purchase that still makes sense after it.
+
+    A candidate that makes the same purchase as another, for the same cash, with fewer
+    units moved from the same source and at least the same value is always the better
+    one, so the dominated candidate is left out: the optimum does not change."""
+    if not incoming:
+        return []
+    fastest = min((o.lead_time_mean for o in offers), default=0.0)
+    rival = max((buy for _, buy, _ in purchases if buy), key=lambda b: b.gain, default=None)
+    no_move: dict[tuple[int, int, int] | None, float] = {None: 0.0}
+    no_move |= {buy.choice: buy.gain for _, buy, _ in purchases if buy}
+    levels: dict[int, tuple[_Line, list[_Purchase]]] = {}
+    out: list[tuple[_Line, _Purchase | None, _Move | None]] = []
+    for index, c in incoming:
+        best = dict(no_move)
+        for units in _transfer_sizes(line, c, offers):
+            if units not in levels:
+                at = line.at(line.d.position + units)
+                levels[units] = (at, _purchases(at, offers, cfg))
+            at, buys = levels[units]
+            if round(_protected_sales(line, at)) < c.min_protected_sales:
+                continue
+            upkeep = (c.value_per_unit - c.handling_cost_per_unit) * units - float(c.fixed_cost)
+            if c.kind == "excess":
+                upkeep -= given_up.get((c.product_id, c.from_branch), 0.0) * units
+            in_transit = _saved(line, at, c.transit_days - cfg.sold_today)
+            alone = at.value(at.d.position) - line.value(line.d.position) - in_transit + upkeep
+            if alone <= 0:
+                continue  # not worth its cost even if nothing else could fill the line
+            alone += _saved(line, at, fastest - cfg.sold_today)  # what purchases are forgiven
+            postponed, bridged = math.inf, 0.0
+            if line.offers:
+                postponed = max(rival.gain if rival else 0.0, 0.0) + upkeep
+            if rival:
+                wait = _lead_time_demand(line.d, rival.option.offer, cfg.sold_today)
+                short = wait.expected_shortage(line.d.position)
+                bridged = line.wm * (short - wait.expected_shortage(at.d.position)) - in_transit
+            for buy in (None, *buys):
+                choice = buy.choice if buy else None
+                bought = buy.gain if buy else 0.0
+                total = min(alone + bought, postponed + (bridged if buy else 0.0))
+                if total > best.get(choice, -math.inf):
+                    best[choice] = total
+                    out.append((at, buy, _Move(index, c, units, total - bought)))
+    return out
+
+
+def _protected_sales(before: _Line, after: _Line) -> float:
+    """Santim of sales the extra stock of `after` serves over the cover period."""
+    units = before.dist.expected_sales(after.d.position)
+    return (units - before.dist.expected_sales(before.d.position)) * before.d.unit_price
+
+
+def _saved(before: _Line, after: _Line, days: float) -> float:
+    """Weighted margin the extra stock of `after` saves within `days`."""
+    return before.lost(days, before.d.position) - before.lost(days, after.d.position)
+
+
+def _transfer_sizes(
+    line: _Line, c: TransferCandidate, offers: Sequence[SupplierOffer]
+) -> list[int]:
+    """Sizes considered for one transfer, ascending: all of a short range; for a longer
+    one its ends and the sizes that reach the target, the cover period's demand and the
+    demand of the fastest and slowest suppliers' lead times at μ + zσ (z = 0, 1, 2)."""
+    hi = min(c.max_units, c.source_available)
+    lo = max(1, min(c.min_units, c.max_units))
+    if hi < lo:
+        return []
+    if hi - lo <= _TRANSFER_SIZES_ALL_UP_TO:
+        return list(range(lo, hi + 1))
+    d = line.d
+    levels = [d.target_stock, d.cover_mean]
+    lead_times = [o.lead_time_mean for o in offers]
+    for days in {min(lead_times), max(lead_times)} if lead_times else ():
+        levels += [d.daily_mean * days + z * d.daily_std * math.sqrt(days) for z in (0, 1, 2)]
+    sizes = {math.ceil(level - d.position) for level in levels}
+    return sorted({lo, hi} | {u for u in sizes if lo < u < hi})
+
+
+_TRANSFER_SIZES_ALL_UP_TO = 6
 
 
 def _make_option(
@@ -891,62 +959,29 @@ def _candidate_packs(line: _Line, opt: _Option) -> list[tuple[PriceTier, int]]:
     return out
 
 
-def _breakpoints(line: _Line, lo: int, hi: int) -> list[int]:
-    """Breakpoints for the chords of f: demand quantiles, every unit-ish step for
-    small discrete demand, and a few points across the holding-only tail."""
-    d = line.d
-    pts = {lo, hi, d.position}
-    mu, sd = d.cover_mean, max(d.cover_std, 1e-9)
-    for z in (-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0):
-        pts.add(round(mu + z * sd))
-    if line.dist.is_discrete:
-        for k in range(0, math.ceil(mu + 4 * sd) + 1, max(1, math.ceil(sd / 2))):
-            pts.add(k)
-    tail_start = max(lo, round(mu + 4 * sd))
-    if hi > tail_start:
-        for frac in (0.25, 0.5, 0.75):
-            pts.add(tail_start + round((hi - tail_start) * frac))
-    out = sorted(p for p in pts if lo <= p <= hi)
-    if len(out) < 2:
-        out = [lo, max(lo + 1, hi)]
-    return out
-
-
 def _extract(
     lines: dict[LineKey, _Line],
-    start_position: dict[LineKey, int],
-    chosen: list[_Candidate],
-    transfers: list[TransferCandidate],
-    moved: list[int],
-    receiving: set[LineKey],
+    found: _Solution,
     terms: dict[int, SupplierTerms],
     cfg: PlanConfig,
-    status: str,
-    objective: float,
-    gap: float | None,
     stats: dict[str, int],
     t0: float,
 ) -> Plan:
-    """Turn the solution into plan lines. `lines` hold the stock levels after the
-    transfers; `start_position` the levels before them, which is what a line protects
-    sales against."""
-    bought: dict[LineKey, list[_Candidate]] = defaultdict(list)
-    for c in chosen:
-        bought[(c.option.offer.product_id, c.option.line.d.branch_id)].append(c)
-    moved_in: dict[LineKey, int] = defaultdict(int)
-    transfer_units: list[tuple[TransferCandidate, int]] = []
-    for tc, units in zip(transfers, moved, strict=True):
-        if units > 0:
-            transfer_units.append((tc, units))
-            moved_in[(tc.product_id, tc.to_branch)] += units
-
-    spend = sum(c.cost for c in chosen)
-    remaining = cfg.budget - spend
+    """Turn the chosen candidates into plan lines. What a line protects is measured
+    against its stock before the plan. A transfer arrives first, so it is credited first
+    and a purchase on the same line with what it adds."""
+    by_line = {c.key: c for c in found.chosen}
+    given: dict[LineKey, int] = defaultdict(int)
     order_totals: dict[tuple[int, int], list[int]] = defaultdict(lambda: [0, 0])
-    for c in chosen:
-        tot = order_totals[(c.option.offer.supplier_id, c.option.line.d.branch_id)]
-        tot[0] += c.cost
-        tot[1] += 1
+    for c in found.chosen:
+        if c.move and c.move.transfer.kind == "excess":
+            given[(c.key[0], c.move.transfer.from_branch)] += c.move.units
+        if c.purchase:
+            tot = order_totals[(c.purchase.option.offer.supplier_id, c.key[1])]
+            tot[0] += c.cost
+            tot[1] += 1
+    spend = sum(c.cost for c in found.chosen)
+    remaining = cfg.budget - spend
 
     plan_lines: list[PlanLine] = []
     transfer_lines: list[TransferLine] = []
@@ -954,36 +989,38 @@ def _extract(
     total_sales = total_margin = total_units = 0.0
     budget_binding = False
 
-    for key, line in lines.items():
-        d = line.d
-        start = start_position[key]
-        units_bought = sum(c.packs * c.option.offer.pack_size for c in bought.get(key, []))
-        level = d.position + units_bought
+    for key, base in lines.items():
+        chosen = by_line.get(key)
+        buy = chosen.purchase if chosen else None
+        move = chosen.move if chosen else None
+        line = chosen.line if chosen else base  # at the level after a transfer in
+        d, start = line.d, base.d.position
+        units_bought = buy.units if buy else 0
+        level = d.position + units_bought - given.get(key, 0)
         gain_units = line.dist.expected_sales(level) - line.dist.expected_sales(start)
         gain_units = max(0.0, gain_units)  # a source branch gives up only unneeded stock
-        added = units_bought + moved_in.get(key, 0)
         gain_sales = gain_units * d.unit_price
+        moved_sales = _protected_sales(base, line) if move else 0.0
         gain_margin = gain_units * max(0.0, d.unit_price - line.c_ref)
         total_sales += gain_sales
         total_margin += gain_margin
         total_units += gain_units
 
-        for c in bought.get(key, []):
-            opt, o = c.option, c.option.offer
-            units = c.packs * o.pack_size
-            share = units / added if added else 0.0
-            binding = _binding(line, opt, c.packs, c.tier, level, order_totals, terms, remaining)
+        if buy:
+            opt, o = buy.option, buy.option.offer
+            share = 1.0 - (moved_sales / gain_sales if gain_sales > 0 else 0.0)
+            binding = _binding(line, buy, level, order_totals, terms, remaining)
             plan_lines.append(
                 PlanLine(
                     product_id=d.product_id,
                     branch_id=d.branch_id,
                     supplier_id=o.supplier_id,
-                    packs=c.packs,
+                    packs=buy.packs,
                     pack_size=o.pack_size,
-                    units=units,
-                    price_per_pack=c.tier.price_per_pack,
-                    tier_min_packs=c.tier.min_packs,
-                    cost=c.cost,
+                    units=buy.units,
+                    price_per_pack=buy.tier.price_per_pack,
+                    tier_min_packs=buy.tier.min_packs,
+                    cost=buy.cost,
                     protected_units=gain_units * share,
                     protected_sales=round(gain_sales * share),
                     protected_margin=round(gain_margin * share),
@@ -994,36 +1031,30 @@ def _extract(
                         need_units=max(0, math.ceil(d.target_stock - start)),
                         cover_days_after=(level / d.daily_mean) if d.daily_mean > 0 else None,
                         binding=binding,
-                        alternatives=_alternatives(line, opt, c.packs),
+                        alternatives=_alternatives(line, opt, buy.packs),
                         risk_cost=round(opt.risk_cost),
                         expiry_risk_per_unit=opt.expiry_risk_unit,
                     ),
                 )
             )
-            if "budget" in binding:
-                budget_binding = True
-
-        for tc, units in transfer_units:
-            if (tc.product_id, tc.to_branch) != key:
-                continue
-            share = units / added if added else 0.0
+            budget_binding = budget_binding or "budget" in binding
+        if move:
+            t = move.transfer
             transfer_lines.append(
                 TransferLine(
-                    product_id=tc.product_id,
-                    from_branch=tc.from_branch,
-                    to_branch=tc.to_branch,
-                    units=units,
-                    kind=tc.kind,
-                    handling_cost=units * tc.handling_cost_per_unit + tc.fixed_cost,
-                    protected_sales=round(gain_sales * share),
+                    product_id=t.product_id,
+                    from_branch=t.from_branch,
+                    to_branch=t.to_branch,
+                    units=move.units,
+                    kind=t.kind,
+                    handling_cost=move.units * t.handling_cost_per_unit + t.fixed_cost,
+                    protected_sales=round(moved_sales),
                 )
             )
-
-        if units_bought == 0 and d.position < d.reorder_point and line.need_units > 0:
-            item = _deferred(line, remaining, key in receiving)
+        if buy is None and d.position < d.reorder_point and line.need_units > 0:
+            item = _deferred(line, remaining, move is not None)
             deferred.append(item)
-            if item.reason == "budget":
-                budget_binding = True
+            budget_binding = budget_binding or item.reason == "budget"
 
     orders = tuple(
         SupplierOrder(s, b, tot[0], terms[s].min_order_value, tot[1])
@@ -1032,10 +1063,10 @@ def _extract(
     plan_lines.sort(key=lambda ln: -ln.protected_sales)
     deferred.sort(key=lambda dl: -dl.value_per_birr)
     return Plan(
-        status=status,
+        status=found.status,
         budget=cfg.budget,
         spend=spend,
-        objective=round(objective),
+        objective=round(sum(c.gain for c in found.chosen)),
         protected_sales=round(total_sales),
         protected_margin=round(total_margin),
         protected_units=total_units,
@@ -1045,21 +1076,20 @@ def _extract(
         deferred=tuple(deferred),
         orders=orders,
         solve_seconds=time.perf_counter() - t0,
-        gap=gap,
+        gap=found.gap,
         stats=stats,
     )
 
 
 def _binding(
     line: _Line,
-    opt: _Option,
-    packs: int,
-    tier: PriceTier,
+    buy: _Purchase,
     level: int,
     order_totals: dict[tuple[int, int], list[int]],
     terms: dict[int, SupplierTerms],
     remaining: int,
 ) -> tuple[str, ...]:
+    opt, packs, tier = buy.option, buy.packs, buy.tier
     o = opt.offer
     out: list[str] = []
     need = line.need_units
@@ -1163,21 +1193,19 @@ def marginal_value_curve(
     budgets: Sequence[int],
     time_limit_per_solve_s: float = 3.0,
 ) -> list[CurvePoint]:
-    """Re-solve the buying stage at each budget (ascending). Transfers and the model
-    are built once; each solve changes only the budget and starts from the previous
-    plan, which still fits the larger budget. If a solve stops at its time limit with
-    a worse plan than the previous point, the previous plan is kept, so the curve
-    never goes down. Each point lists the products that gained the most protected
-    sales compared with the previous budget."""
-    t0 = time.perf_counter()
-    prep = _prepare(demands, offers, suppliers, transfers, config, t0 + config.time_limit_s)
+    """Re-solve the plan at each budget (ascending). The model is built once; each solve
+    changes only the budget and starts from the previous plan, which still fits the
+    larger budget. If a solve stops at its time limit with a worse plan than the previous
+    point, the previous plan is kept, so the curve never goes down.
+    Each point lists the products that gained the most protected sales since the last one."""
+    model = _PlanModel(demands, offers, suppliers, transfers, config)
     points: list[CurvePoint] = []
     prev: Plan | None = None
     prev_chosen: list[_Candidate] | None = None
     for budget in sorted(set(budgets)):
         cfg = replace(config, budget=budget)
         start = time.perf_counter()
-        plan, chosen = _plan_for(prep, cfg, start + time_limit_per_solve_s, prev_chosen, start)
+        plan, chosen = model.plan(cfg, start + time_limit_per_solve_s, prev_chosen, start)
         if prev is not None and (plan.status == "no_solution" or plan.objective < prev.objective):
             plan, chosen = replace(prev, budget=budget), prev_chosen or []
         top: tuple[tuple[int, int], ...] = ()

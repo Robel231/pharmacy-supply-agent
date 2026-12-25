@@ -134,12 +134,14 @@ export interface BacktestParams {
   serviceLevel: number | null;
   /** Weekly budget, santim; null uses the habit baseline's cash. */
   weeklyBudget: number | null;
+  /** Whether the agent may move stock between branches; it may by default. */
+  transfers?: boolean;
 }
 
 /** Agent vs habit baseline over the last 90 days. The first call takes ~20 s (forecasts are prepared, then cached). */
-export function useBacktest({ serviceLevel, weeklyBudget }: BacktestParams) {
+export function useBacktest({ serviceLevel, weeklyBudget, transfers = true }: BacktestParams) {
   return useQuery({
-    queryKey: ["backtest", serviceLevel, weeklyBudget] as const,
+    queryKey: ["backtest", serviceLevel, weeklyBudget, transfers] as const,
     queryFn: () =>
       unwrap(
         api.GET("/api/v1/backtest", {
@@ -147,6 +149,7 @@ export function useBacktest({ serviceLevel, weeklyBudget }: BacktestParams) {
             query: {
               ...(serviceLevel != null ? { service_level: serviceLevel } : {}),
               ...(weeklyBudget != null ? { weekly_budget: weeklyBudget } : {}),
+              transfers,
             },
           },
         }),

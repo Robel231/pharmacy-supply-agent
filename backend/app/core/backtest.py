@@ -34,9 +34,12 @@ that day, stockout days censored), ABC/XYZ classes and service levels, safety st
 from each supplier's measured lead times (`core.inventory_policy`), expiry risk
 (`core.expiry`), transfer candidates (`core.rebalance`) and the buying plan under the
 week's remaining budget (`core.optimizer`, which respects MOQs, price breaks, pack
-sizes and supplier minimum order values). Transfers arrive the next day. On other
-days an *emergency check* re-plans, with the cash left this week, only the A-class or
-essential lines whose stock plus open orders has fallen below the reorder point.
+sizes and supplier minimum order values). Transfers arrive the next day. The policy runs
+after the day's sales, so the plan is told that today is already sold (`sold_today`).
+On other days an *emergency check* re-plans, with the cash left this week, only the
+A-class or essential lines whose stock plus open orders has fallen below the reorder
+point. With one solver worker the solves stop on work done, not on time, so a run gives
+the same numbers on any machine.
 
 **Metrics** per arm: stockout days (line-days with unmet demand), for A lines and all;
 lost sales and lost margin; expired value; average and final inventory value;
@@ -212,6 +215,7 @@ class BacktestParams:
     min_sell_margin_days: int = 30
     transfer_handling_cost: int = 50  # santim per unit
     transfer_fixed_cost: int = 40_00  # santim per transfer line
+    transfer_min_protected: int = 150_00  # santim of sales: smaller moves are not made
     num_workers: int = 8
     staff: StaffTimeModel = field(default_factory=StaffTimeModel)
 
@@ -693,7 +697,8 @@ def _line_inputs(
             )
         )
         stock.append(BranchStock(pid, bid, position, pol.target_stock, d_bar, fc.daily_std,
-                                 p.unit_cost, p.unit_price, cover))  # fmt: skip
+                                 p.unit_cost, p.unit_price, cover,
+                                 on_order=arm.on_order[key]))  # fmt: skip
     return demands, stock, policies
 
 
@@ -734,8 +739,10 @@ def _plan_config(params: BacktestParams, budget: int, time_limit: float) -> Plan
         holding_rate_annual=params.holding_rate_annual,
         essential_weight=params.essential_weight,
         min_sell_margin_days=params.min_sell_margin_days,
+        sold_today=1.0,  # the policy runs after the day's sales (step 4)
         time_limit_s=time_limit,
         num_workers=params.num_workers,
+        reproducible=params.num_workers == 1,
         random_seed=params.seed,
     )
 
@@ -768,22 +775,19 @@ def _agent(
         daily = {k: DailyDemand(f.daily_mean, f.daily_std) for k, f in fcs.items()}
         expiry = assess_batches(infos, daily, today, stock_by_branch=on_hand)
         expiring: dict[Key, float] = defaultdict(float)
-        risk_days: dict[Key, int] = {}
+        at_risk: list[AtRiskStock] = []
         for a in expiry:
             k = (a.product_id, a.branch_id)
             expiring[k] += a.expected_unsold
             if a.expected_unsold >= 1 and a.days_left > 0:
-                risk_days[k] = min(risk_days.get(k, a.days_left), a.days_left)
+                at_risk.append(AtRiskStock(*k, round(a.expected_unsold), a.days_left,
+                                           data.products[k[0]].unit_cost))  # fmt: skip
         mem.expiring = {k: round(v) for k, v in expiring.items()}
         demands, stock, mem.policy = _line_inputs(ctx, arm, d, params, levels, mem, ctx.keys)
-        at_risk = [
-            AtRiskStock(k[0], k[1], mem.expiring[k], risk_days[k], data.products[k[0]].unit_cost)
-            for k in risk_days
-            if mem.expiring.get(k, 0) >= 1
-        ]
         cands = transfer_candidates(
             stock, at_risk, handling_cost_per_unit=params.transfer_handling_cost,
             fixed_cost_per_transfer=params.transfer_fixed_cost,
+            min_protected_sales=params.transfer_min_protected,
         ) if params.transfers else []  # fmt: skip
         plan = solve_plan(demands, ctx.offers, ctx.terms, cands,
                           _plan_config(params, cash, params.plan_time_limit_s))  # fmt: skip
