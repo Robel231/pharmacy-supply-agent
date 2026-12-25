@@ -128,12 +128,13 @@ more than `filler_loss_max` of their cost are dropped: a purchase never pays for
 itself below that, and the few slightly-negative ones that remain are what lets an
 order reach its supplier's minimum. Every cost is an integer in santim, so the budget and
 the minimum order values hold exactly. The full catalogue (939 lines, about 2,400
-candidates) is proven to a 0.2% gap in about two seconds of search; SCIP needed 4 to 15
-on the same model.
+candidates) is proven to a 0.2% gap in two to four seconds of search with 8 workers; SCIP
+needed 4 to more than 15 on the same model.
 
 What this leaves out. The plan sees one week. A source that gives stock away reorders
 sooner, so under a cash shortage that never ends, part of the cash a move frees is owed
-back later. And V is the line's best purchase as if cash allowed it: a move to a line the
+back later. That is the likely reason transfers still lose a little in the backtest at
+half cash. And V is the line's best purchase as if cash allowed it: a move to a line the
 budget would have skipped anyway is still capped at V + U, which is conservative about
 sales it protects early.
 
