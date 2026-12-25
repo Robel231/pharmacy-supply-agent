@@ -6,7 +6,7 @@
 //   npm run dev            # in another terminal (or point SMOKE_URL at a running app)
 //   npm run smoke
 //
-// Env: SMOKE_URL (default http://localhost:3077), CHROME_PATH (default google-chrome),
+// Env: SMOKE_URL or --url (default http://localhost:3077), CHROME_PATH (default google-chrome),
 // SMOKE_EMAIL and SMOKE_PASSWORD, or --email/--password (a demo user; without them
 // pages are visited signed out),
 // SMOKE_ORDER and SMOKE_SUPPLIER, or --order/--supplier (ids for the detail pages, default 1).
@@ -15,7 +15,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 
-const base = (process.env.SMOKE_URL ?? "http://localhost:3077").replace(/\/$/, "");
+const base = (cliArg("url") ?? process.env.SMOKE_URL ?? "http://localhost:3077").replace(/\/$/, "");
 const chrome = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 const out = resolve(fileURLToPath(new URL("..", import.meta.url)), "smoke-output");
 mkdirSync(out, { recursive: true });

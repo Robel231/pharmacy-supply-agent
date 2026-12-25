@@ -11,7 +11,8 @@
     "gen:api": "node scripts/gen-api.mjs",
     "gen:api:offline": "node scripts/gen-api.mjs --offline",
     "smoke": "node scripts/smoke.mjs",
-    "check": "npm run lint && npm run typecheck && npm run build"
+    "test": "node --test \"src/**/*.test.ts\"",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

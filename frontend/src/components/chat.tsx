@@ -2,6 +2,7 @@
 
 import { Bot, ChevronRight, CircleCheck, CircleX, Loader2, SendHorizontal, Wrench } from "lucide-react";
 import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -100,10 +101,16 @@ export function ChatMessage({ message }: { message: ChatMessageView }) {
             ))}
           </div>
         )}
-        <div className="text-[13.5px] leading-relaxed whitespace-pre-wrap">
-          {message.content}
-          {message.streaming && <span aria-hidden className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-foreground/60 align-text-bottom" />}
-        </div>
+        {message.content ? (
+          <Markdown text={message.content} className="text-[13.5px] leading-relaxed" />
+        ) : (
+          message.streaming && (
+            <p className="flex items-center gap-2 text-[13.5px] text-muted-foreground">
+              <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
+              {message.toolCalls?.some((c) => c.status === "running") ? "Checking the records…" : "Thinking…"}
+            </p>
+          )
+        )}
       </div>
     </div>
   );

@@ -1,13 +1,18 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bot, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ChatComposer, ChatMessage, type ChatMessageView, type ToolCallView } from "@/components/chat";
 import { PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
-import { api, unwrap } from "@/lib/api/client";
+import { askAgent, type ChatEvent, type ChatReply } from "@/lib/api/chat-stream";
 import type { ToolCallOut } from "@/lib/api/types";
+
+/** `crypto.randomUUID` exists only on HTTPS and localhost; the demo is also opened by address on a phone. */
+function newId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 const SUGGESTIONS = [
   "Why are we buying from this week's top supplier and not the cheaper one?",
@@ -26,55 +31,87 @@ function summarise(result: ToolCallOut["result"]): string | undefined {
   return `${entries.length} fields`;
 }
 
-function toToolViews(calls: ToolCallOut[], key: string): ToolCallView[] {
-  return calls.map((c, i) => ({
-    id: `${key}-${i}`,
-    name: c.name,
-    args: c.args,
-    summary: summarise(c.result),
-    result: c.result ?? undefined,
-    status: c.result && typeof c.result.error === "string" ? "error" : "ok",
-  }));
+/** How one call ended. A call read back from the saved conversation has no result stored. */
+function ended(result: ToolCallOut["result"]): Pick<ToolCallView, "summary" | "result" | "status"> {
+  return {
+    summary: summarise(result),
+    result: result ?? undefined,
+    status: result && typeof result.error === "string" ? "error" : "ok",
+  };
+}
+
+/** The message while the agent works on it, after one more event. */
+function follow(m: ChatMessageView, e: ChatEvent): ChatMessageView {
+  const calls = m.toolCalls ?? [];
+  switch (e.type) {
+    case "tool_start":
+      return { ...m, toolCalls: [...calls, { id: `${m.id}-${e.index}`, name: e.name, args: e.args, status: "running" }] };
+    case "tool_end":
+      return { ...m, toolCalls: calls.map((c, i) => (i === e.index ? { ...c, ...ended(e.result), durationMs: e.ms } : c)) };
+    case "text":
+      return { ...m, content: m.content + e.delta };
+    case "text_reset":
+      return { ...m, content: "" };
+    default:
+      return m;
+  }
+}
+
+/** The finished message: the saved answer, with the timings (and results) seen on the way. */
+function finish(m: ChatMessageView, reply: ChatReply): ChatMessageView {
+  const toolCalls = reply.tool_calls.map((c, i): ToolCallView => {
+    const seen = m.toolCalls?.[i];
+    const result = c.result ?? (seen?.result as ToolCallOut["result"]);
+    return { id: `${m.id}-${i}`, name: c.name, args: c.args, durationMs: seen?.durationMs, ...ended(result) };
+  });
+  return { ...m, content: reply.answer, toolCalls, streaming: false };
 }
 
 /**
  * Questions to the planner agent. It answers from its typed tools (plan lines,
- * scorecards, actions, audit), and every tool call it made is shown above the answer.
+ * scorecards, actions, audit). Each tool call shows when it starts and when it is done,
+ * and the answer appears while it is written.
  */
 export function ChatWorkspace() {
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const bottom = useRef<HTMLDivElement>(null);
+  const conversation = useRef({ id: "", turns: 0 });
+  const scroller = useRef<HTMLDivElement>(null);
+  const follows = useRef(true);
+  const qc = useQueryClient();
 
   const send = useMutation({
-    mutationFn: (message: string) => unwrap(api.POST("/api/v1/chat", { body: { message, conversation_id: conversationId } })),
-    onMutate: (message) => {
-      const n = Date.now();
-      setMessages((m) => [
-        ...m,
-        { id: `u${n}`, role: "user", content: message },
-        { id: "pending", role: "assistant", content: "Working through the plan and the records…", streaming: true },
-      ]);
-    },
-    onSuccess: (out) => {
-      setConversationId(out.conversation_id);
-      const key = `a${Date.now()}`;
-      setMessages((m) => [
-        ...m.filter((x) => x.id !== "pending"),
-        { id: key, role: "assistant", content: out.answer, toolCalls: toToolViews(out.tool_calls, key) },
-      ]);
-    },
-    onError: (err) => {
-      setMessages((m) => [
-        ...m.filter((x) => x.id !== "pending"),
-        { id: `e${Date.now()}`, role: "assistant", content: `The agent could not answer: ${err.message}` },
-      ]);
+    mutationFn: async (message: string) => {
+      const conv = conversation.current;
+      conv.id ||= newId();
+      const id = newId();
+      const blank: ChatMessageView = { id, role: "assistant", content: "", streaming: true };
+      const change = (f: (m: ChatMessageView) => ChatMessageView) =>
+        setMessages((all) => all.map((m) => (m.id === id ? f(m) : m)));
+      follows.current = true;
+      setMessages((m) => [...m, { id: `${id}-q`, role: "user", content: message }, blank]);
+      try {
+        const reply = await askAgent(
+          { message, conversationId: conv.id, turnsBefore: conv.turns },
+          (e) => change((m) => follow(m, e)),
+          () => change(() => blank),
+        );
+        conv.turns += 1;
+        change((m) => finish(m, reply));
+        if (reply.tool_calls.some((c) => c.name === "approve_action" || c.name === "reject_action")) {
+          for (const key of [["actions"], ["orders"], ["rfqs"], ["audit"], ["briefings"]]) void qc.invalidateQueries({ queryKey: key });
+        }
+      } catch (err) {
+        const why = err instanceof Error ? err.message : "unknown error";
+        change((m) => ({ ...m, content: `The agent could not answer: ${why}`, streaming: false, toolCalls: undefined }));
+      }
     },
   });
 
+  // Keep the newest text in view, unless the reader has scrolled up to read something.
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length]);
+    const el = scroller.current;
+    if (el && follows.current) el.scrollTop = el.scrollHeight;
+  }, [messages]);
 
   const empty = messages.length === 0;
   return (
@@ -91,7 +128,7 @@ export function ChatWorkspace() {
               disabled={send.isPending}
               onClick={() => {
                 setMessages([]);
-                setConversationId(null);
+                conversation.current = { id: "", turns: 0 };
               }}
             >
               <RotateCcw /> New conversation
@@ -99,7 +136,16 @@ export function ChatWorkspace() {
           )
         }
       />
-      <div className="flex flex-1 flex-col overflow-y-auto scrollbar-thin" aria-live="polite">
+      <div
+        ref={scroller}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          follows.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+        className="flex flex-1 flex-col overflow-y-auto scrollbar-thin"
+        aria-live="polite"
+        aria-busy={send.isPending}
+      >
         {empty ? (
           <div className="my-auto space-y-6 py-6 text-center">
             <div className="mx-auto flex size-11 items-center justify-center rounded-full border bg-card text-primary">
@@ -123,7 +169,6 @@ export function ChatWorkspace() {
             {messages.map((m) => (
               <ChatMessage key={m.id} message={m} />
             ))}
-            <div ref={bottom} />
           </div>
         )}
       </div>
