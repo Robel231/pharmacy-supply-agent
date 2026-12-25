@@ -2,9 +2,10 @@
 recording fake in tests (which never touch the network).
 
 Only the calls the bot needs: long polling (`getUpdates`), `sendMessage` with an inline
-keyboard, `answerCallbackQuery`, and `editMessageText` (to replace the buttons with the
-outcome). The bot token is part of every Bot API URL, so errors are redacted before they
-leave this module and the `httpx` request log (which prints URLs) is silenced.
+keyboard, `answerCallbackQuery`, `editMessageText` (to replace the buttons with the
+outcome), and `getFile` with its download, kept in memory. The bot token is part of every
+Bot API URL, so errors are redacted before they leave this module and the `httpx` request
+log (which prints URLs) is silenced.
 """
 
 from __future__ import annotations
@@ -24,6 +25,10 @@ class TelegramError(RuntimeError):
     """A Bot API call failed. The message never contains the bot token."""
 
 
+class FileTooBigError(TelegramError):
+    """The file is over the limit the caller set."""
+
+
 class Transport(Protocol):
     def get_updates(self, offset: int | None = None, timeout: int = 30) -> list[dict[str, Any]]: ...
 
@@ -36,6 +41,12 @@ class Transport(Protocol):
     def edit_message(
         self, chat_id: str, message_id: int, text: str, reply_markup: Markup | None = None
     ) -> None: ...
+
+    def remove_buttons(self, chat_id: str, message_id: int) -> None: ...
+
+    def download(self, file_id: str, max_bytes: int) -> bytes:
+        """A file a person sent, in memory only. `FileTooBigError` past the limit."""
+        ...
 
 
 def buttons(rows: list[list[tuple[str, str]]]) -> Markup:
@@ -96,7 +107,13 @@ class BotApiTransport:
         self, chat_id: str, text: str, reply_markup: Markup | None = None
     ) -> dict[str, Any]:
         result: dict[str, Any] = self._call(
-            "sendMessage", chat_id=chat_id, text=clip(text), reply_markup=reply_markup
+            "sendMessage",
+            chat_id=chat_id,
+            text=clip(text),
+            reply_markup=reply_markup,
+            # Telegram's servers would open an address in the text to preview it. The text
+            # can quote a supplier, so no address in it is opened for anyone.
+            link_preview_options={"is_disabled": True},
         )
         return result
 
@@ -117,13 +134,40 @@ class BotApiTransport:
             message_id=message_id,
             text=clip(text),
             reply_markup=reply_markup,
+            link_preview_options={"is_disabled": True},
         )
+
+    def remove_buttons(self, chat_id: str, message_id: int) -> None:
+        self._call("editMessageReplyMarkup", chat_id=chat_id, message_id=message_id)
+
+    def download(self, file_id: str, max_bytes: int) -> bytes:
+        info = self._call("getFile", file_id=file_id)
+        if int(info.get("file_size") or 0) > max_bytes:
+            raise FileTooBigError("the file is over the limit")
+        data = bytearray()
+        try:
+            url = f"{API}/file/bot{self._token}/{info['file_path']}"
+            with self._client.stream("GET", url) as r:
+                if r.status_code != httpx.codes.OK:
+                    raise TelegramError(f"file download refused: {r.status_code}")
+                for chunk in r.iter_bytes():  # the size above is a claim: count what arrives
+                    data += chunk
+                    if len(data) > max_bytes:
+                        raise FileTooBigError("the file is over the limit")
+        except (httpx.HTTPError, KeyError) as e:
+            # The address holds the token, so only the kind of error is passed on.
+            raise TelegramError(f"file download failed: {type(e).__name__}") from None
+        return bytes(data)
 
 
 class FakeTransport:
-    """Records what the bot sends; tests queue updates and read `sent` back."""
+    """Records what the bot sends; tests queue updates and read `sent` back. `files` maps
+    a file id to its bytes, and `downloads` lists the ids that were fetched."""
 
     def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+        self.downloads: list[str] = []
+        self.cleared: list[int] = []  # messages whose buttons were removed
         self.updates: list[dict[str, Any]] = []
         self.sent: list[dict[str, Any]] = []
         self.edits: list[dict[str, Any]] = []
@@ -162,6 +206,17 @@ class FakeTransport:
                 "reply_markup": reply_markup,
             }
         )
+
+    def remove_buttons(self, chat_id: str, message_id: int) -> None:
+        self.cleared.append(message_id)
+
+    def download(self, file_id: str, max_bytes: int) -> bytes:
+        self.downloads.append(file_id)
+        if file_id not in self.files:
+            raise TelegramError("getFile refused: wrong file_id")
+        if len(self.files[file_id]) > max_bytes:
+            raise FileTooBigError("the file is over the limit")
+        return self.files[file_id]
 
     def to(self, chat_id: str) -> list[dict[str, Any]]:
         """Messages sent to one chat."""

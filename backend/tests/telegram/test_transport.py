@@ -13,7 +13,13 @@ from app.config import get_settings
 from app.telegram import __main__ as cli
 from app.telegram import webhook
 from app.telegram.runner import run_poller
-from app.telegram.transport import BotApiTransport, FakeTransport, TelegramError, buttons
+from app.telegram.transport import (
+    BotApiTransport,
+    FakeTransport,
+    FileTooBigError,
+    TelegramError,
+    buttons,
+)
 
 TOKEN = "123456:SECRET-test-token"
 
@@ -34,7 +40,8 @@ def test_send_message_and_inline_keyboard_payload() -> None:
     assert t.send_message("42", "hello", kb) == {"message_id": 9}
     assert seen[0].url.path == f"/bot{TOKEN}/sendMessage"
     body = json.loads(seen[0].content)
-    assert body == {"chat_id": "42", "text": "hello", "reply_markup": kb}
+    assert body == {"chat_id": "42", "text": "hello", "reply_markup": kb,
+                    "link_preview_options": {"is_disabled": True}}  # fmt: skip
     assert kb["inline_keyboard"][0][1] == {"text": "Reject", "callback_data": "r:1"}
 
 
@@ -65,6 +72,32 @@ def test_errors_never_contain_the_token() -> None:
         assert TOKEN not in str(e.value) and "SECRET" not in str(e.value)
         # A chained httpx error (its message carries the URL) is hidden from tracebacks.
         assert e.value.__context__ is None or e.value.__suppress_context__
+
+
+def test_download_is_capped_and_never_shows_the_token(caplog: pytest.LogCaptureFixture) -> None:
+    claims, sent, status = {"file_path": "voice/f.oga", "file_size": 5}, b"12345", 200
+    asked: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        asked.append(req.url.path)
+        if req.url.path.endswith("/getFile"):
+            return httpx.Response(200, json={"ok": True, "result": claims})
+        return httpx.Response(status, content=sent)
+
+    t = BotApiTransport(TOKEN, client=client(handler))
+    assert t.download("f1", 5) == b"12345"
+    assert asked[-1] == f"/file/bot{TOKEN}/voice/f.oga"
+    claims = {"file_path": "voice/f.oga", "file_size": 6}
+    with pytest.raises(FileTooBigError):
+        t.download("f1", 5)
+    assert asked[-1].endswith("/getFile")  # refused on the stated size, nothing fetched
+    claims, sent = {"file_path": "voice/f.oga"}, b"123456"  # no size stated: counted instead
+    with pytest.raises(FileTooBigError):
+        t.download("f1", 5)
+    status = 404
+    with pytest.raises(TelegramError) as e:
+        t.download("f1", 5)
+    assert TOKEN not in str(e.value) and TOKEN not in caplog.text
 
 
 def test_no_token_no_transport() -> None:

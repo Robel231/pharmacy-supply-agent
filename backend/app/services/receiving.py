@@ -97,6 +97,9 @@ Confirmed = tuple[MatchResult, list[int], Action | None]
 
 
 def confirm(ctx: Ctx, po: PurchaseOrder, ext: ExtractedInvoice) -> Confirmed:
+    # Locked, with the status as it is now: a delivery confirmed on the web and in Telegram
+    # at the same moment is booked once.
+    ctx.session.refresh(po, with_for_update=True)
     if po.status not in RECEIVABLE:
         raise ReceivingError(f"{po.reference} is {po.status.value}: it cannot be received")
     result = match(ctx, po, ext)

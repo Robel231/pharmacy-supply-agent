@@ -33,7 +33,7 @@ class FixtureMissingError(LLMError):
 @dataclass(frozen=True)
 class Attachment:
     mime_type: str
-    data: bytes
+    data: bytes = field(repr=False)  # an invoice or a voice must not end up in a log
 
     @property
     def digest(self) -> str:

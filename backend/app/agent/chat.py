@@ -20,7 +20,7 @@ from sqlalchemy import select
 from app.adapters.llm import LLMError, Message
 from app.adapters.llm.client import Usage
 from app.agent import tools
-from app.agent.prompts import PLANNER_SYSTEM
+from app.agent.prompts import PLANNER_SYSTEM, SPOKEN_SYSTEM
 from app.models import ChatMessage
 from app.models.enums import UserRole
 from app.services.audit import audit
@@ -29,6 +29,7 @@ from app.timeutil import EAT
 
 MAX_STEPS = 6
 HISTORY_TURNS = 10
+SPOKEN_MARK = "[voice note]"
 
 
 @dataclass
@@ -37,6 +38,7 @@ class ChatReply:
     answer: str
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
+    to_decide: list[int] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         """The shape of the API's `ChatOut`."""
@@ -83,8 +85,14 @@ def ask(
     user_name: str,
     conversation_id: str | None = None,
     emit: Emit = _silent,
+    spoken_in: str | None = None,
 ) -> ChatReply:
+    """Answer one message. `spoken_in` says it is the transcript of a voice note, and in
+    which language: the answer comes in that language, and no tool can approve or reject
+    (`ChatReply.to_decide` lists the actions to show with buttons instead)."""
     conv = conversation_id or uuid.uuid4().hex
+    if spoken_in:
+        text = f"{SPOKEN_MARK} {text}"  # so later turns know it was speech, too
 
     def on_text(delta: str | None) -> None:
         emit({"type": "text_reset"} if delta is None else {"type": "text", "delta": delta})
@@ -106,9 +114,11 @@ def ask(
         user=user_name,
         role=role.value.replace("_", " "),
     )
-    tc = tools.ToolContext(ctx, role, ctx.user_id)
-    specs = tools.specs(role)
-    reply = ChatReply(conv, "")
+    if spoken_in:
+        system += SPOKEN_SYSTEM.format(language=spoken_in)
+    tc = tools.ToolContext(ctx, role, ctx.user_id, spoken=spoken_in is not None)
+    specs = tools.specs(role, spoken=tc.spoken)
+    reply = ChatReply(conv, "", to_decide=tc.to_decide)
     answer = ""
     for _ in range(MAX_STEPS):
         try:

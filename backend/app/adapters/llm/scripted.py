@@ -218,6 +218,12 @@ def chat(req: LLMRequest) -> LLMResponse:
             return LLMResponse(text="I can't do that here.")
         return LLMResponse(text="", function_calls=(FunctionCall(name, args),))
 
+    if (
+        "ask_for_decision" in names  # a voice note
+        and re.search(r"\b(approve|reject)\b", low)
+        and (m := _ID.search(text))
+    ):
+        return call("ask_for_decision", action_id=int(m.group(1)))
     if re.search(r"\bapprove\b", low) and (m := _ID.search(text)):
         return call("approve_action", action_id=int(m.group(1)))
     if re.search(r"\breject\b", low) and (m := _ID.search(text)):
@@ -245,6 +251,11 @@ def chat(req: LLMRequest) -> LLMResponse:
     )
 
 
+def transcribe_voice(req: LLMRequest) -> LLMResponse:
+    """The fake cannot hear: it says it understood nothing rather than invent words."""
+    return _json({"language": "other", "text": ""})
+
+
 def receive_invoice(req: LLMRequest) -> LLMResponse:
     """The demo invoices' ground truth: the photo is identified by its bytes (a real
     model reads it; the replay only knows the four rendered demo invoices)."""
@@ -268,5 +279,6 @@ SCRIPTS: dict[str, Script] = {
     "explain": explain,
     "briefing": briefing,
     "chat": chat,
+    "voice": transcribe_voice,
     "receive_invoice": receive_invoice,
 }

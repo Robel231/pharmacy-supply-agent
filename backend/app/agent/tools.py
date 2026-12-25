@@ -5,13 +5,14 @@ built here from that data, so the answer's numbers come from the database and th
 optimiser, not from the model.
 
 Approving and rejecting are offered to owners only, and only act on the action id the
-user named; the policy engine re-checks the hard rules at approval.
+user named; the policy engine re-checks the hard rules at approval. A spoken question (a
+Telegram voice note) has neither tool: it can only bring up the buttons.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Literal
 
@@ -48,6 +49,11 @@ class ToolContext:
     ctx: Ctx
     role: UserRole
     user_id: int | None
+    # The question was spoken (a voice note). Speech can be misheard, so it has no tool
+    # that decides an action: `ask_for_decision` puts the buttons in front of the person,
+    # and `to_decide` collects which actions.
+    spoken: bool = False
+    to_decide: list[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -57,6 +63,7 @@ class Tool:
     args: type[BaseModel]
     run: Callable[[ToolContext, Any], dict[str, Any]]
     owner_only: bool = False
+    when: Literal["always", "typed", "spoken"] = "always"
 
 
 class ToolError(Exception):
@@ -327,6 +334,19 @@ def reject_action(tc: ToolContext, a: RejectArgs) -> dict[str, Any]:
             "summary": f"Action #{act.id} ({act.summary}) rejected."}  # fmt: skip
 
 
+def ask_for_decision(tc: ToolContext, a: ActionIdArgs) -> dict[str, Any]:
+    act = tc.ctx.session.get(Action, a.action_id)
+    if act is None:
+        raise ToolError(f"action {a.action_id} not found")
+    if act.status != ActionStatus.PENDING_APPROVAL:
+        raise ToolError(f"action #{act.id} is {act.status.value.replace('_', ' ')}, not waiting")
+    if act.id not in tc.to_decide:
+        tc.to_decide.append(act.id)
+    return {"id": act.id, "status": act.status.value,
+            "summary": f"Action #{act.id} ({act.summary}) is shown below with buttons. Nothing "
+            "is decided until you press one."}  # fmt: skip
+
+
 class WhatIfArgs(BaseModel):
     budget_etb: float = Field(gt=0, le=10_000_000, description="Weekly budget to try, in birr")
 
@@ -516,6 +536,7 @@ TOOLS: dict[str, Tool] = {
             ActionIdArgs,
             approve_action,
             owner_only=True,
+            when="typed",
         ),
         Tool(
             "reject_action",
@@ -523,6 +544,16 @@ TOOLS: dict[str, Tool] = {
             RejectArgs,
             reject_action,
             owner_only=True,
+            when="typed",
+        ),
+        Tool(
+            "ask_for_decision",
+            "Show one action the user named by number with Approve and Reject buttons. A voice "
+            "note cannot decide an action: the user presses a button.",
+            ActionIdArgs,
+            ask_for_decision,
+            owner_only=True,
+            when="spoken",
         ),
         Tool(
             "what_if_budget",
@@ -548,18 +579,24 @@ TOOLS: dict[str, Tool] = {
 }
 
 
-def available(role: UserRole) -> list[Tool]:
-    return [t for t in TOOLS.values() if role == UserRole.OWNER or not t.owner_only]
+def available(role: UserRole, *, spoken: bool = False) -> list[Tool]:
+    how = ("always", "spoken" if spoken else "typed")
+    return [
+        t for t in TOOLS.values() if (role == UserRole.OWNER or not t.owner_only) and t.when in how
+    ]
 
 
-def specs(role: UserRole) -> list[ToolSpec]:
-    return [ToolSpec(t.name, t.description, t.args.model_json_schema()) for t in available(role)]
+def specs(role: UserRole, *, spoken: bool = False) -> list[ToolSpec]:
+    return [
+        ToolSpec(t.name, t.description, t.args.model_json_schema())
+        for t in available(role, spoken=spoken)
+    ]
 
 
 def call(tc: ToolContext, name: str, args: dict[str, Any]) -> dict[str, Any]:
     """Run one tool call from the model. Errors come back as `{"error": ...}`."""
     tool = TOOLS.get(name)
-    if tool is None or tool not in available(tc.role):
+    if tool is None or tool not in available(tc.role, spoken=tc.spoken):
         return {"error": f"No tool named {name} is available to a {tc.role.value}."}
     try:
         parsed = tool.args.model_validate(args)

@@ -4,6 +4,7 @@ decides or computes anything; amounts are formatted from the stored santim value
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -17,6 +18,25 @@ from app.telegram.transport import Markup, buttons
 
 TOP_LINES = 5
 MAX_PENDING = 10
+
+
+_FENCE = re.compile(r"^ *(```|~~~).*$\n?", re.M)
+_HEADING = re.compile(r"^ {0,3}#{1,6} +", re.M)
+_DIVIDER = re.compile(r"^ *\|? *:?-{2,}:? *(\| *:?-{2,}:? *)*\|? *$\n?", re.M)
+_ROW = re.compile(r"^ *\|(.+)\| *$", re.M)
+_BULLET = re.compile(r"^( *)[-*+] +", re.M)
+_MARKS = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*|`([^`\n]+)`")
+
+
+def plain(answer: str) -> str:
+    """The chat agent's Markdown as the plain text Telegram shows: no marks, bullets as
+    dots, and a table row as its cells on one line."""
+    text = _FENCE.sub("", answer)
+    text = _DIVIDER.sub("", text)
+    text = _ROW.sub(lambda m: " · ".join(c.strip() for c in m.group(1).split("|")), text)
+    text = _HEADING.sub("", text)
+    text = _BULLET.sub(r"\1• ", text)
+    return _MARKS.sub(lambda m: m.group(1) or m.group(2), text).strip()
 
 
 def approval_buttons(action_id: int) -> Markup:
