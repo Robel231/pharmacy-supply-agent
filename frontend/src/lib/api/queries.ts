@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError, unwrap } from "./client";
+import { orderWaiting, pace, rfqWaiting } from "./pace";
 import type { components } from "./schema";
 
 /** Query keys in one place, so mutations invalidate exactly what they change. */
@@ -56,6 +57,7 @@ export function useActions(status?: ActionStatus) {
   return useQuery({
     queryKey: qk.actions(status),
     queryFn: () => unwrap(api.GET("/api/v1/actions", { params: { query: { status, limit: 200 } } })),
+    refetchInterval: 30_000, // sooner when a supplier's answer arrives: see useLiveUpdates
   });
 }
 
@@ -95,6 +97,7 @@ export function useOrders() {
   return useQuery({
     queryKey: qk.orders,
     queryFn: () => unwrap(api.GET("/api/v1/orders", { params: { query: { limit: 500 } } })),
+    refetchInterval: (q) => pace(q.state.data, (orders) => orders.some(orderWaiting)),
   });
 }
 
@@ -103,6 +106,7 @@ export function useOrder(id: number) {
     queryKey: qk.order(id),
     queryFn: () => unwrap(api.GET("/api/v1/orders/{po_id}", { params: { path: { po_id: id } } })),
     enabled: Number.isFinite(id),
+    refetchInterval: (q) => pace(q.state.data, orderWaiting),
   });
 }
 
@@ -114,6 +118,7 @@ export function useRfqs() {
   return useQuery({
     queryKey: qk.rfqs,
     queryFn: () => unwrap(api.GET("/api/v1/rfqs", { params: { query: { limit: 200 } } })),
+    refetchInterval: (q) => pace(q.state.data, (rfqs) => rfqs.some(rfqWaiting)),
   });
 }
 

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ErrorState, LoadingBlock } from "@/components/states";
 import { StatusBadge } from "@/components/status-badge";
+import { useLiveUpdates } from "@/lib/api/live";
 import { useOrders } from "@/lib/api/queries";
 import type { OrderOut } from "@/lib/api/types";
 import { useBranch } from "@/lib/branch";
@@ -41,6 +42,7 @@ function OrderCard({ o }: { o: OrderOut }) {
 /** Purchase orders in columns by state, newest first within each column. */
 export function OrdersBoard() {
   const q = useOrders();
+  useLiveUpdates();
   const { scope } = useBranch();
   if (q.isPending) return <LoadingBlock height={360} />;
   if (q.isError)

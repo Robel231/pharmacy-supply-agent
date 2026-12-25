@@ -72,12 +72,25 @@ export function ConnectedActionCard({ action }: { action: ActionOut }) {
   );
 }
 
-/** Actions awaiting approval, highest value first. */
+/**
+ * Actions awaiting approval, highest value first. The full list keeps its order while it
+ * is open: new actions join at the end, so a card never moves under the pointer just as
+ * someone presses Approve.
+ */
 export function PendingActionList({ limit }: { limit?: number }) {
   const q = useActions("pending_approval");
+  const [order, setOrder] = useState<number[]>([]);
+  if (q.data && limit === undefined) {
+    const known = new Set(order);
+    const added = q.data.filter((a) => !known.has(a.id)).sort((a, b) => b.value - a.value);
+    if (added.length) setOrder([...order, ...added.map((a) => a.id)]);
+  }
   if (q.isPending) return <LoadingRows rows={3} />;
   if (q.isError) return <ErrorState compact error={q.error} onRetry={() => void q.refetch()} />;
-  const items = [...q.data].sort((a, b) => b.value - a.value).slice(0, limit);
+  const place = new Map(order.map((id, i) => [id, i]));
+  const items = [...q.data]
+    .sort((a, b) => (limit === undefined ? (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0) : b.value - a.value))
+    .slice(0, limit);
   if (items.length === 0)
     return (
       <EmptyState compact icon={CheckCheck} title="Nothing waiting for you">

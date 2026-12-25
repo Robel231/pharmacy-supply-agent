@@ -315,6 +315,7 @@ class OrderEventOut(Model):
     event_type: str
     from_status: str | None
     to_status: str
+    actor: str
     payload: dict[str, Any]
     created_at: datetime
 

@@ -3,7 +3,9 @@
 import { Inbox } from "lucide-react";
 import { useState } from "react";
 import { ConnectedActionCard, PendingActionList } from "@/components/connected/action-list";
+import { SourcingActivity } from "@/components/connected/sourcing-activity";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/states";
+import { useLiveUpdates } from "@/lib/api/live";
 import { useActions } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { cn } from "@/lib/utils";
@@ -34,6 +36,7 @@ function DecidedList({ status }: { status: Status }) {
 export function ApprovalsView() {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("pending");
   const pending = useActions("pending_approval");
+  useLiveUpdates();
   return (
     <div className="space-y-4">
       <div role="tablist" aria-label="Action status" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 scrollbar-thin">
@@ -56,7 +59,14 @@ export function ApprovalsView() {
           </button>
         ))}
       </div>
-      {tab === "pending" ? <PendingActionList /> : <DecidedList status={tab} />}
+      {tab === "pending" ? (
+        <>
+          <SourcingActivity />
+          <PendingActionList />
+        </>
+      ) : (
+        <DecidedList status={tab} />
+      )}
     </div>
   );
 }

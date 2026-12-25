@@ -29,6 +29,13 @@ export function EmailThread({ messages, className }: { messages: EmailMessageVie
   const [openIds, setOpenIds] = useState<Set<string | number>>(
     () => new Set(messages.length ? [messages[messages.length - 1].id] : []),
   );
+  // A reply that arrives while the thread is on screen opens too.
+  const newest = messages.at(-1)?.id;
+  const [seenNewest, setSeenNewest] = useState(newest);
+  if (newest !== undefined && newest !== seenNewest) {
+    setSeenNewest(newest);
+    setOpenIds((s) => new Set([...s, newest]));
+  }
   const toggle = (id: string | number) =>
     setOpenIds((s) => {
       const next = new Set(s);

@@ -4,23 +4,25 @@ import type { TimelineEvent } from "@/components/event-timeline";
 import { PO_STATUS, statusMeta } from "@/lib/status";
 import type { MailOut, OrderDetail } from "./types";
 
+/** Event names as the order state machine writes them (backend/app/core/order_fsm.py). */
 const EVENT_TITLE: Record<string, string> = {
   created: "Drafted",
-  approved: "Approved",
-  sent: "Sent to supplier",
-  confirmation: "Supplier confirmed",
+  approve: "Approved",
+  send: "Sent to supplier",
+  confirm: "Supplier confirmed",
+  decline: "Declined by supplier",
+  ship: "Shipped",
+  receive: "Received",
+  invoice: "Invoiced",
+  match: "Matched",
+  close: "Closed",
+  cancel: "Cancelled",
   follow_up: "Follow-up sent",
   no_reply_timeout: "No reply: cancelled",
   late: "Flagged late",
-  shipped: "Shipped",
-  received: "Received",
-  invoiced: "Invoiced",
-  matched: "Matched",
-  closed: "Closed",
-  cancelled: "Cancelled",
-  declined: "Declined by supplier",
-  replan: "Missing lines re-planned",
 };
+const FROM_SUPPLIER = ["confirm", "decline", "ship"];
+const FROM_TIMER = ["follow_up", "no_reply_timeout", "late"];
 
 function payloadText(payload: Record<string, unknown>): string | undefined {
   const parts = Object.entries(payload)
@@ -32,14 +34,13 @@ function payloadText(payload: Record<string, unknown>): string | undefined {
 export function orderTimeline(order: OrderDetail): TimelineEvent[] {
   return order.events.map((e) => {
     const to = statusMeta(PO_STATUS, e.to_status);
-    const actor: TimelineEvent["actor"] =
-      e.event_type === "confirmation" || e.event_type === "declined"
-        ? "supplier"
-        : e.event_type.includes("timeout") || e.event_type === "late" || e.event_type === "follow_up"
-          ? "timer"
-          : e.event_type === "approved"
-            ? "user"
-            : "agent";
+    const actor: TimelineEvent["actor"] = FROM_SUPPLIER.includes(e.event_type)
+      ? "supplier"
+      : FROM_TIMER.includes(e.event_type)
+        ? "timer"
+        : e.actor.startsWith("user:")
+          ? "user"
+          : "agent";
     return {
       id: e.id,
       at: e.created_at,
@@ -54,15 +55,18 @@ export function orderTimeline(order: OrderDetail): TimelineEvent[] {
   });
 }
 
-const INJECTION_KEYS = ["injection", "instructions", "suspicious", "ignored_instructions"];
+/** The parser is told to say in `notes` when an email tries to give it instructions. */
+const INJECTION_NOTE = /\b(instruct\w*|assistant|ignore\w*|not followed|prompt)\b/i;
 
 export function emailView(m: MailOut): EmailMessageView {
   const parsed = m.parsed ?? {};
   const extracted = Object.entries(parsed)
-    .filter(([k, v]) => !INJECTION_KEYS.some((i) => k.includes(i)) && v !== null && v !== "" && typeof v !== "object")
+    .filter(([, v]) => v !== null && v !== "" && typeof v !== "object")
     .slice(0, 9)
     .map(([k, v]) => ({ label: k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), value: String(v) }));
-  const flagged = Object.entries(parsed).some(([k, v]) => INJECTION_KEYS.some((i) => k.includes(i)) && Boolean(v) && !(Array.isArray(v) && v.length === 0));
+  const lines = parsed.lines;
+  if (Array.isArray(lines) && lines.length) extracted.push({ label: "Lines", value: String(lines.length) });
+  const flagged = m.direction === "inbound" && typeof parsed.notes === "string" && INJECTION_NOTE.test(parsed.notes);
   return {
     id: m.id,
     direction: m.direction,

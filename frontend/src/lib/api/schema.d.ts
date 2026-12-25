@@ -1387,6 +1387,8 @@ export interface components {
             from_status: string | null;
             /** To Status */
             to_status: string;
+            /** Actor */
+            actor: string;
             /** Payload */
             payload: {
                 [key: string]: unknown;
