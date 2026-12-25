@@ -61,4 +61,4 @@ The following pages run against `/api/v1`:
 - inventory (filters, paging) and the product view with its demand forecast;
 - receiving, expiry and recalls, and the backtest.
 
-The chat endpoint returns whole answers rather than a stream.
+The chat page reads `POST /api/v1/chat/stream` and falls back to the whole-answer endpoint.

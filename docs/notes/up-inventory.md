@@ -1,7 +1,6 @@
 # Notes: `up/inventory`
 
-The Inventory page and the per-product demand forecast. For the tech lead to merge into README
-("Known limitations") and PROGRESS.
+The Inventory page and the per-product demand forecast.
 
 ## What is new
 
@@ -34,7 +33,7 @@ No migration.
   (`core/stock_status.py`) and only colours the page; no decision uses it.
 - **Stockout risk**: the chance that demand over the lead time exceeds that same position.
 
-## A change to the plan itself: please review `cea879b`
+## A change to the plan itself
 
 Nothing adds sales after the seed date, and the planner read the missing days as days with zero
 sales, so its forecast sank a little every day. It now treats days on which a branch recorded no
@@ -46,8 +45,7 @@ sales at all as unknown. Measured on my database:
 | stopped 9 days ago, before the change | 334.9 | 6,828 |
 | stopped 9 days ago, after the change | 578.2 | 10,678 |
 
-With an up-to-date feed the output is unchanged. It is one commit, so it can be dropped alone;
-the page then still works, but on Sunday its forecasts would be visibly too low.
+With an up-to-date feed the output is unchanged.
 
 ## Known limits
 
@@ -59,7 +57,7 @@ the page then still works, but on Sunday its forecasts would be visibly too low.
 - `frontend/src/lib/api/expected.ts` is no longer imported by anything, and neither is
   `paths.generated.ts`. Both can be deleted.
 
-## Check on the live demo before the review
+## After deploying
 
 1. After deploying, let one morning plan run, or open `/inventory` once and wait. Until then the
    first load computes every forecast, and a proxy with a 30 s limit may cut it off.

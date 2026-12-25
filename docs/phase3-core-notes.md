@@ -116,9 +116,11 @@ shape), `test_rescue_capped_by_what_sells_after_the_destinations_own_stock`,
 `test_balancing_transfer_only_when_avoided_margin_beats_its_cost`,
 `test_transfer_minimum_size_is_all_or_nothing`.
 
-**Still open:** a transfer is judged against doing nothing over the destination's cover
-period, while the real alternative is the purchase the same plan makes for that line
-anyway. That is the likely reason the remaining transfers do not pay in the backtest.
+**Open at the time:** a transfer was judged against doing nothing over the destination's cover
+period, while the real alternative is the purchase the same plan makes for that line anyway.
+That is the likely reason the remaining transfers did not pay in the backtest. Changed on 25
+December 2026: one model weighs both, see `docs/notes/up-transfers.md`. The tables above are from
+before that.
 
 ### Timing
 

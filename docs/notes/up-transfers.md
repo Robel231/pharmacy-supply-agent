@@ -81,32 +81,14 @@ solver workers instead of 8 an early version did not finish in 12 s, so do not l
 - Chronic cash shortage: a plan sees one week and values freed cash in full, though the source
   reorders sooner. This is the likely cause of the −406; I have not fixed or proven it.
 - One source per destination line and plan.
-- `core.expiry` still names "transfer" as the best action for batches more than 90 days from expiry
-  (for example Ceftriaxone at Megenagna, 492 days). The plan will not propose those moves.
-- `test_plan_is_reproducible` (8 workers) failed once while 8 backtests were running and has passed in
-  every run since. I could not reproduce it in 25 attempts and do not know the cause.
+- For a batch more than 90 days from expiry the Expiry page can name a transfer as the best option.
+  It then says from which day the plan can make it.
 
 ## Not checked
 
 - The deployed demo and anything with a live model. After a deploy: run the morning plan once and
   time it on that server, open Buying plan and Approvals, and flip the switch on Backtest.
 - The demo tenant's plan has fewer transfers: 22 instead of 35 on 25 December at 60,000 ETB.
-
-## Suggested text for README and PROGRESS (for the tech lead)
-
-- "Transfers between branches": replace "Before buying, it moves stock" with "In the same plan, it
-  moves stock when that beats buying: the shelf would empty before a supplier delivers, cash is
-  short, or a batch would expire".
-- "Optimiser, in two stages": "One CP-SAT model picks at most one way to fill each line: a purchase, a
-  transfer or both. It takes about 3 to 6 seconds on the full catalogue."
-- Results table, 40 products, default budget (agent / no transfers): stockout days A 23 / 23, all
-  49 / 51; lost sales 4,060 / 4,775; fill rate 98.9% / 98.8%; expired 2,303 / 2,303; average
-  inventory 103,782 / 104,638; transfer lines and cost 11, 459 / 0, 0; staff hours 55.9 / 52.6; net
-  +3,208 / +3,448. Half cash: lost sales 129,378 / 128,769; stockout days 1,149 / 1,198; fill rate
-  73.0% / 71.2%; net +19,645 / +21,044.
-- "Transfers do not pay for themselves": replace with the Result section above, and drop "the page
-  has no toggle". Remove item 1 of "Next".
-- PROGRESS lines 90, 91, 187 and 257 to 274 describe the old two stages and numbers.
 
 ## Every seed, final code (net against the habit baseline, ETB)
 

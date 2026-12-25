@@ -2,7 +2,7 @@
 
 An AI procurement and inventory officer for a three-branch pharmacy chain in Addis Ababa.
 Every morning it forecasts demand per product and branch, decides what to buy under a
-weekly cash budget, moves stock between branches before buying, asks suppliers for prices
+weekly cash budget, moves stock between branches when that beats buying, asks suppliers for prices
 by email, negotiates within the owner's limits, checks deliveries against invoices from a
 photo, and acts on drug recalls. The owner approves what the rules say needs approval, in
 the web app or on Telegram. A 90-day backtest measures the result against a pharmacist who
@@ -40,11 +40,13 @@ python -m app.telegram link --email owner@selam.example
 It prints a `https://t.me/pharmacybuddybot?start=...` link (needs `TELEGRAM_BOT_USERNAME`).
 Open it in Telegram and press Start. It works once and expires after 30 minutes. To try the
 bot, ask me for a link. Once linked, the owner gets the morning briefing with approve, reject
-and why buttons, plus `/briefing`, `/pending`, `/plan`. Plain text goes to the chat agent.
+and why buttons, plus `/briefing`, `/pending`, `/plan`. Plain text and voice notes go to the
+chat agent, and a photo of a delivery invoice starts receiving.
 
 A good first path: sign in as the owner, open **Buying plan** (cash plan, why each line was
-bought, marginal value curve), **Approvals** (policy reasons), **Orders** (timeline and email
-thread), **Receiving** (upload a demo invoice from `backend/app/demo/assets/`), **Expiry**
+bought, marginal value curve), **Inventory** (open a product for its demand forecast),
+**Approvals** (policy reasons, quotes in progress), **Orders** (timeline and email thread),
+**Receiving** (upload a demo invoice from `backend/app/demo/assets/`), **Expiry**
 (recalls and expiry risk), **Backtest**, then ask **Chat** "Why are we ordering from
 supplier X?".
 
@@ -59,17 +61,24 @@ minimum order quantities, price breaks, each supplier's minimum order value and 
 cap. The plan also gives a marginal value curve ("the next 10,000 ETB protects about X ETB of
 sales") and the lines left unfunded, with the reason.
 
-**Transfers between branches.** Before buying, it moves stock from a branch with excess to one
-that is short, or rescues a batch that will not sell before expiry where it is. Moves are
-grouped into one transfer order per route, which is what gets approved, packed and confirmed on
+**Transfers between branches.** In the same plan, it moves stock when that beats buying: the
+shelf would empty before a supplier delivers, cash is short, or a batch would expire where it
+is. A branch gives only what is on its shelf above its own target. Moves are grouped into one transfer order per route, which is what gets approved, packed and confirmed on
 arrival. Small lines are dropped.
+
+**Inventory and demand forecast.** One row per product and branch, riskiest first: stock on hand
+and on order, days of cover, reorder point, chance of a stockout. A product's page draws 60 days
+of sales, the 28-day forecast with its 80% range, the weekday profile, the holidays and weather
+behind it, its batches, and what the last plan decided and why. The page reads the numbers the
+plan saved, so the two cannot disagree.
 
 **RFQs and counter-offers by email, with a supplier simulator.** For lines above a value limit
 or with a stale price, the agent emails every supplier that carries the product. A parser reads
 the replies into fixed fields. A quote above the best recent price by more than the threshold
 (5% by default) gets a counter-offer: at most two rounds, never naming another supplier. The
 award goes to the lowest risk-adjusted landed cost (price plus the expected cost of a late
-delivery). The simulator (`python -m app.simulator`) replies in persona: cheap but slow,
+delivery). A reply is handled when it arrives: storing the email queues its job, and a crash or
+a second worker cannot apply it twice. The simulator (`python -m app.simulator`) replies in persona: cheap but slow,
 reliable but pricey, short-dated stock, partial confirmer, balanced, and one that appends a
 prompt injection to every reply.
 
@@ -106,14 +115,18 @@ weekly budget re-run it. Numbers are in [Results](#results).
 **Chat agent with tool traces.** Gemini function calling over a fixed typed tool registry
 (`backend/app/agent/tools.py`): stock, plan lines, scorecards, actions, what-if, and approve or
 reject (owner only, for an action the user names). The model never writes SQL. The UI shows
-every tool call with its arguments and result.
+every tool call with its arguments and result, as it happens: the answer streams in. Markdown
+is rendered by a small parser that shows no links, images or HTML, because an answer can quote
+a supplier's email.
 
 **Audit log with tokens and cost.** Each action and model call writes inputs, reasoning
 summary, tool calls, policy decision, approver, and tokens with an estimated cost.
 `GET /api/v1/llm/usage` totals the cost.
 
 **Telegram.** Morning briefing by role, and approve, reject and why buttons that go through the
-same action service as the web app (commands are listed above).
+same action service as the web app (commands are listed above). Staff can send a photo of an
+invoice, pick the order and confirm the lines, or ask a question by voice note in Amharic or
+English. A spoken question cannot approve or reject anything: the bot shows the buttons instead.
 
 **Autonomy levels.** 0: suggest only. 1: routine reorders from preferred suppliers up to a value
 limit, plus transfers and follow-ups, run alone. 2: also RFQs, counter-offers and orders that
@@ -130,7 +143,7 @@ flowchart LR
     end
     subgraph Backend["Backend container (Coolify)"]
       API["FastAPI<br/>/api/v1"]
-      WK["Worker + scheduler<br/>morning_plan, hourly_sweep, nightly"]
+      WK["Two workers + scheduler<br/>morning_plan, process_inbox,<br/>hourly_sweep, nightly"]
       SIM["Supplier simulator"]
       BOT["Telegram bot (long polling)"]
       CORE["core/: forecast, optimiser,<br/>policy, order FSM,<br/>three-way match, backtest"]
@@ -166,8 +179,9 @@ The backend has four layers:
 **Jobs.** The queue is a Postgres table claimed with `FOR UPDATE SKIP LOCKED`, idempotent per
 `(tenant, job, period)`. `python -m app.worker --schedule` runs jobs and enqueues the three
 schedules itself: `morning_plan` from 06:00 EAT, `hourly_sweep` every hour (inbox, follow-ups,
-late orders, overdue awards), `nightly` from 02:00 EAT (weather, holidays, openFDA). The same
-jobs can be triggered with `POST /internal/jobs/{name}` and an `X-Job-Secret` header.
+late orders, overdue awards), a check for unread mail every minute, `nightly` from 02:00 EAT (weather, holidays, openFDA). The same
+jobs can be triggered with `POST /internal/jobs/{name}` and an `X-Job-Secret` header. The
+deployment runs two workers, so a supplier's reply does not wait for a plan that is being made.
 
 **Models.** `GEMINI_MODEL_AGENT` (default `gemini-3.8-flash`) writes: chat, emails and
 negotiation, plan explanations, briefings, and reads invoice photos; it also plays the supplier
@@ -181,11 +195,12 @@ with backoff, a token-bucket rate limit per tier, a response cache, and a row in
 Nager.Date (Ethiopian holidays), Telegram Bot API, and RxNav (used by the product matcher when
 a client is passed). Responses are cached; tests replay recorded ones and never use the network.
 
-**Optimiser, in two stages.** Stage 1 plans transfers as a MILP (SCIP through OR-Tools). Stage 2
-plans purchases with CP-SAT over each line's enumerated options (supplier, price tier, packs)
-with their exact value. A single model with minimum-order binaries stalled at 15-40% gaps; this
-one solves in about a second. The cost: a transfer is chosen on its own merit, and the joint
-trade-off "transfer less, buy more" is not explored. The formulation is in the docstring of
+**Optimiser, in one model.** CP-SAT picks at most one way to fill each line, a purchase, a
+transfer or both, from enumerated options (supplier, price tier, packs, units moved) with their
+exact value. A transfer is worth only what it adds to the purchase the plan could make instead.
+The full catalogue takes about 2 to 8 seconds and stops at a plan proven within 0.2% of the best
+one; the workers race, so two runs may return different plans inside that margin. The backtest
+uses one worker and repeats exactly. The formulation is in the docstring of
 `backend/app/core/optimizer.py`.
 
 ## Safety and trust
@@ -231,7 +246,7 @@ value. The demo passwords are seed defaults for a throwaway tenant.
 ## Results
 
 All numbers come from `docs/PROGRESS.md` and `docs/phase3-core-notes.md`, from deterministic
-runs on 19 December 2026. I did not re-run the backtest for this README (it takes minutes).
+runs on 25 December 2026.
 
 Setup: seed 42, 90 days to 2026-12-17, 40 products spread across the revenue ranking, times 3
 branches, so 120 product-branch lines. Both arms start from the same stock and face the same
@@ -246,33 +261,45 @@ stated.
 
 | | Habit baseline | Agent | Agent, no transfers |
 |---|---:|---:|---:|
-| Stockout days, A lines / all | 85 / 145 | 27 / 51 | 15 / 42 |
-| Lost sales (ETB) | 23,793 | 4,265 | 3,680 |
-| Fill rate | 96.4% | 99.0% | 99.1% |
+| Stockout days, A lines / all | 85 / 145 | 23 / 49 | 23 / 51 |
+| Lost sales (ETB) | 23,793 | 4,060 | 4,775 |
+| Fill rate | 96.4% | 98.9% | 98.8% |
 | Expired value (ETB) | 2,303 | 2,303 | 2,303 |
-| Average inventory (ETB at cost) | 83,797 | 98,254 | 105,354 |
-| Transfer lines / cost (ETB) | 0 / 0 | 69 / 2,934 | 0 / 0 |
-| Staff hours (stated assumptions) | 205.5 | 65.7 | 53.6 |
-| Net money vs baseline (ETB) | | +1,052 | +3,619 |
+| Average inventory (ETB at cost) | 83,797 | 103,782 | 104,638 |
+| Transfer lines / cost (ETB) | 0 / 0 | 11 / 459 | 0 / 0 |
+| Staff hours (stated assumptions) | 205.5 | 55.9 | 52.6 |
+| Net money vs baseline (ETB) | | +3,208 | +3,448 |
 
-**Half the weekly cash (16,886 ETB):** lost sales 207,502 ETB (baseline), 135,258 (agent),
-131,432 (no transfers). Fill rate 69.9%, 73.9%, 71.6%. Stockout days (all lines) 1,119, 1,105,
-1,183, so the agent without transfers has more stockout days than the baseline here, with
-fewer lost sales. Net money against the baseline: +16,534 (agent), +20,183 (no transfers).
+**Half the weekly cash (16,886 ETB):** lost sales 207,502 ETB (baseline), 129,378 (agent),
+128,769 (no transfers). Fill rate 69.9%, 73.0%, 71.2%. Stockout days (all lines) 1,119, 1,149,
+1,198, so here the agent has more stockout days than the baseline, with far fewer lost sales: it
+spends scarce cash on the lines that sell most. Net money against the baseline: +19,645 (agent),
++21,044 (no transfers).
 
 Honest reading:
 
-- The agent wins clearly on availability. At the default budget lost sales fall 82% and A-line
-  stockout days fall 68%. It also uses about a third of the staff time (an assumption-based
+- The agent wins clearly on availability. At the default budget lost sales fall 83% and A-line
+  stockout days fall 73%. It also uses about a quarter of the staff time (an assumption-based
   estimate, not a measurement). The money total is positive in both settings.
-- It carries more stock to do that: average inventory is 17% higher at the default budget.
-- **Transfers do not pay for themselves in this window.** In both settings the agent without
-  transfers does better on net money (+3,619 against +1,052 ETB at the default budget). Before a
-  fix on 19 December, transfers made the default-budget result negative (-1,148 ETB). The fix
-  removed 40% of the transfer lines. The remaining cause I know of: a transfer is judged against
-  doing nothing, but the real alternative is the purchase the same plan makes for that line
-  anyway. I have not fixed it. `GET /api/v1/backtest?transfers=false` shows the agent without
-  them (the Backtest page has no toggle for it).
+- It carries more stock to do that: average inventory is 24% higher at the default budget.
+- **Transfers break even; they do not make money in this backtest.** They used to cost the agent
+  1,000 to 3,000 ETB over 90 days, because each was judged against doing nothing and displaced a
+  purchase that would have done the same job. Now one model weighs both. I tested it on other
+  random seeds, some of them run only after the last change (seeds 62 to 73). The table gives the
+  net effect of allowing transfers, mean ± standard error in ETB:
+
+  | | Before, new seeds | After, new seeds | After, all seeds |
+  |---|---:|---:|---:|
+  | 12 products, default budget | −1,057 ± 240 | +47 ± 271 | +95 ± 113 (40 seeds) |
+  | 12 products, half budget | −557 ± 283 | +153 ± 202 | +137 ± 129 (40) |
+  | 40 products, default budget | −3,336 ± 573 | +21 ± 276 | −64 ± 106 (30) |
+  | 40 products, half budget | −2,726 ± 529 | −315 ± 390 | **−406 ± 178** (30) |
+
+  Most seeds lose a little (the handling) and a few win a lot. With cash halved and 40 products
+  they still lose about 400 ETB. The likely cause is that a plan sees one week, while the branch
+  that gave stock away reorders sooner; I have not proven it. The Backtest page has a switch to
+  run the agent without transfers. Every seed is in
+  [docs/notes/up-transfers.md](docs/notes/up-transfers.md).
 - Expired value is the same in every arm: the only stock to expire was oxytocin no policy
   could sell. So the backtest says nothing about expiry savings.
 - The first run lost to the baseline on slow lines. That exposed two optimiser bugs (a phantom
@@ -346,10 +373,9 @@ database URLs.
 make check    # ruff, ruff format --check, mypy (strict on app/core), pytest
 ```
 
-Last run on 18 December 2026: ruff clean, mypy "no issues found in 167 source files", and
-**443 tests passed in about 3.5 minutes**. The integration tests need the local Postgres
-(`make db`); they reset and migrate `pharmacy_test`. Nothing in the suite uses the network or a
-model.
+Last run on 25 December 2026: ruff and mypy clean, **545 tests passed**. The integration tests
+need the local Postgres (`make db`); they reset and migrate `pharmacy_test`. Nothing in the suite
+uses the network or a model.
 
 What is covered: every core module (forecast on synthetic data with a known weekday and holiday
 effect, safety stock, every optimiser constraint, policy rules, order state machine, three-way
@@ -364,10 +390,11 @@ parser call and check the fields, and that an injection is flagged and never cha
 cases check which tool the agent picks for a question, and that a branch-staff user cannot
 reach owner-only tools. Replay mode answers from recorded files for three cases and from
 `FakeLLM`'s script for the rest, so it checks the plumbing and the checks themselves, not how
-well the real model reads messy email. `make evals-live` runs them against Gemini; I have not
-run that for this write-up.
+well the real model reads messy email. `make evals-live` asks Gemini: 27 of 27 passed in each of
+two runs on 25 December 2026, including the three injection cases. That is a small set I wrote
+myself, so read it as "no known failure", not as an accuracy figure.
 
-Frontend: `npm run lint`, `typecheck`, `build`, and `npm run smoke` (headless Chrome visits every
+Frontend: `npm run check` (lint, typecheck, unit tests, build) and `npm run smoke` (headless Chrome visits every
 route at 390 px and 1440 px, signed in, and fails on console errors or horizontal overflow).
 
 ## Repository layout
@@ -387,17 +414,13 @@ backend/migrations/     Alembic (schema, RLS policies, grants)
 backend/evals/          model evals     backend/tests/   unit, integration, adapter, Telegram
 backend/deploy/         start.sh for the single-container deploy
 frontend/               Next.js app (App Router, TypeScript, Tailwind, shadcn/ui, Recharts)
-docs/                   design.md, build-plan.md, PROGRESS.md, phase3-core-notes.md
+docs/                   design.md, build-plan.md, PROGRESS.md, phase3-core-notes.md, notes/
 ```
 
 ## Known limitations and what I'd do next
 
 Not built, compared with the design:
 
-- **Inventory page** shows an empty state. There is no inventory or per-product forecast
-  endpoint, so the forecast chart with its range and events is not in the UI.
-- **Telegram invoice photos and voice notes (Amharic or English).** Receiving is web only. The
-  bot handles commands, buttons and text.
 - **CSV and Google Sheets onboarding.** The demo tenant comes from the seed.
 - **Nightly backtest refresh.** The backtest is computed on request and cached in memory.
 
@@ -405,9 +428,13 @@ Built, but thinner than it looks:
 
 - **Gmail is not used in the demo.** `GmailProvider` exists (`MAIL_PROVIDER=gmail`), but the
   demo runs on `LocalMailbox` and the simulator. It has not been run against a live mailbox.
-- **Live Gemini paths are unproven by me.** Vision on real photos and the live evals were not
-  run; tests use `FakeLLM` with the generated ground truth.
-- **Chat answers are not streamed.** `POST /api/v1/chat` returns the whole answer.
+- **Telegram photos and voice notes** were tested with a fake Telegram. Real Gemini wrote down
+  one Amharic and one English voice note correctly, but both were made by a speech synthesiser.
+- **What-if questions take a while.** Each one solves the full plan again: about 9 seconds on my
+  machine after a morning plan, whose demand forecasts it reuses when nothing behind them has
+  changed, and about 22 when it has to fit them again. The model's answer comes on top.
+- **Stock does not fall over time in the demo,** because no sales arrive after the seed date. The
+  plan and the pages treat those days as unknown, not as days with zero sales.
 - **The backtest reads the seed generator's history,** not database rows.
 - **Telegram chat lookup loops over tenants.** `users` is hidden by RLS until a tenant is set
   and there is no cross-tenant lookup by chat id, so `resolve_chat` opens each tenant in turn on
@@ -426,10 +453,11 @@ Built, but thinner than it looks:
 
 Next, in order:
 
-1. Judge a transfer against the destination's next purchase, then re-run the backtest. It is
-   the one place the agent loses to its own no-transfer variant.
-2. An inventory endpoint and forecast chart, and a backtest reader that uses database rows.
-3. Telegram invoice photos, then voice notes. Streamed chat answers.
+1. Let the plan see more than one week, so that cash freed by a transfer is not valued in full
+   when the source branch will soon need it back. With cash short, that is where the agent still
+   loses to its own no-transfer variant.
+2. A backtest reader that uses database rows, and a feed of daily sales.
+3. A faster what-if still: keep the built model and change only its budget row.
 4. Separate services for worker, simulator and bot; a frontend job in CI.
 5. Run the live evals and the Gmail provider against a test mailbox. CSV import with the model
    proposing the column mapping.

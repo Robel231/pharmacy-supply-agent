@@ -1,5 +1,40 @@
 # Progress
 
+## Upgrade of 25 December 2026
+
+This section is newer than everything below it. Where they differ, this one is right. Details,
+limits and every measurement are in `docs/notes/`: `up-agent.md`, `up-inventory.md`,
+`up-transfers.md`.
+
+- **Supplier emails are handled as they arrive** (`process_inbox`, one job per message, applied
+  once), with two workers in the deployment. From approving a request for quotes to the
+  supplier's reply took 36 to 38 s locally with real Gemini, and from the reply to the
+  counter-offer 15 to 21 s.
+- **Chat streams** (`POST /api/v1/chat/stream`), renders safe Markdown, and shows each tool call
+  as it runs.
+- **Telegram** takes invoice photos and voice notes. A spoken question cannot approve anything.
+- **Inventory page and product forecast** (`GET /api/v1/inventory`). It reads what the morning
+  plan saved.
+- **Days without any recorded sales are unknown, not zero.** Before, the forecast sank by a few
+  percent for every day the sales feed was behind.
+- **One optimiser model** chooses between a purchase, a transfer and both. "Two stages" below is
+  history. Transfers went from losing 1,000 to 3,000 ETB in the backtest to breaking even; with
+  half the cash and 40 products they still lose about 400 ETB.
+- **What-if questions reuse the morning plan's forecasts** when a fingerprint of everything behind
+  them (sales, gaps, calendar, weather, settings, the forecasting code) is unchanged: 9 s instead
+  of 22 for the calculation, with identical forecasts.
+- **Reproducibility.** One worker in reproducible mode repeats a plan exactly. The live plan's
+  eight workers stop at the first plan within 0.2% of the best, so two runs can differ inside
+  that margin: 3 different plans in 100 runs on two cores, 1 in 200 on twelve. Letting the workers
+  take fixed turns removes that but took 19 s instead of 2 on the full catalogue. The test now
+  checks both properties; it used to demand identical plans of racing workers and failed under load.
+- **Bugs fixed on the way:** most rows of the Expiry page showed another batch's supplier and
+  return deadline; a member of staff could receive another branch's order on the web; chat history could
+  be read across users of one pharmacy by conversation id; a double approval could run twice;
+  branches gave away stock that was still on order; drafts could contain a literal `\n`.
+- **Live evals on Gemini:** 27 of 27 in each of two runs, including the injection cases.
+- **Checks:** ruff, mypy, 545 backend tests, and the frontend's lint, types, tests and build.
+
 ## Status at delivery (18 December 2026)
 
 The sections below were written phase by phase and are not rewritten. Where they say "no
@@ -293,7 +328,8 @@ cash, where many emergency re-plans hit their time limit). The endpoint defaults
 - **The backtest runs on the seed generator's history** for the tenant's last sales day
   (seed 42), not on the tenant's database rows. Correct for the demo tenant; a real
   pharmacy needs a DB → `BacktestData` reader (the input type is already source-agnostic).
-- **Transfers still do not pay for themselves in the backtest** (see the numbers above).
+- *(Changed on 25 December, see the top.)* **Transfers still do not pay for themselves in the
+  backtest** (see the numbers above).
   The rescue bug (stock sent into a branch whose own batch was expiring) and the cost test
   for balancing transfers are fixed; what remains is that a transfer is judged against
   doing nothing rather than against the destination's next purchase. Until that is

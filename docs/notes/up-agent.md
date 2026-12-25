@@ -52,22 +52,18 @@ Telegram takes invoice photos and voice notes. No migration. No new package.
 
 Everything ran on FakeLLM and FakeTransport. Before relying on these in a demo, try once:
 
-1. Streaming with real Gemini, with a question that needs two tools (this also checks that
-   thought signatures survive in the collected parts).
+1. Done after the merge: streaming with real Gemini, with a question that needs two tools, and a
+   synthesised Amharic and English voice note.
 2. The stream through Vercel: events arriving one by one, and an answer longer than 60 s.
 3. A real invoice photo sent through Telegram, which compresses photos to JPEG.
-4. An Amharic and an English voice note (quality of the transcript, language of the answer).
+4. A voice note from a real person.
    FakeLLM cannot hear: locally a voice note always gets "I could not make out what was said".
 
 ## Known limits
 
-- **One worker, one job at a time.** While a morning plan runs (about 70 s on this machine),
-  supplier replies wait. Do not start a plan just before showing the reply chain.
-- **What-if questions are slow:** 32 to 71 s here, with other work running on the machine. The
-  chat shows the tool working, but plan the demo around it.
+- The deployment runs two workers, so a reply does not wait for one running plan.
+- What-if questions solve the full plan again, which takes seconds; the chat shows the tool working.
 - The Telegram poller handles one message at a time, so a slow answer delays the next person.
-- **Existing gap, not fixed:** the web's receiving endpoints (`api/routes/phase3.py`) do not
-  check the branch, so staff can receive another branch's order there. Telegram does check.
 - A typed message after a voice note can still approve. The prompt says an earlier voice note
   is not a request, but that part is an instruction to the model, not a hard rule.
 - A page left open during a stream keeps its conversation; leaving the chat page clears the
@@ -82,6 +78,6 @@ Everything ran on FakeLLM and FakeTransport. Before relying on these in a demo, 
 `scripts/smoke.mjs` (`--url`). One existing test changed: the exact `sendMessage` payload now
 includes `link_preview_options`.
 
-For the lead: CI does not run the frontend; `npm test` is worth adding when it does.
+CI does not run the frontend yet; `npm test` is worth adding when it does.
 The smoke script needs `next dev`, or a build with `NEXT_PUBLIC_ENABLE_STYLEGUIDE=1`, because
 a production build answers 404 for `/styleguide`.
