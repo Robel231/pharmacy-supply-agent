@@ -2,12 +2,16 @@
 
 - `morning_plan` (06:00 Addis Ababa): forecast, plan, draft orders, RFQs and
   transfer orders as actions, apply the policy, write the briefings.
+- `process_inbox`: read one supplier email. Queued when a message lands, and once a
+  minute as a safety net while anything is unread. One message per job, so each reply
+  commits (and shows in the web app) on its own; the job queues the next one.
 - `hourly_sweep`: read the inbox (quotes, confirmations), follow up silent suppliers
   and flag late deliveries (order state machine timeouts), award sourcing events whose
   reply deadline passed.
 - `nightly`: refresh the weather forecast and the holiday calendar, and poll openFDA
   for drug recalls reported in the last two weeks (matches quarantine at once and
-  draft a supplier return for approval).
+  draft a supplier return for approval). Also deletes finished `process_inbox` jobs
+  older than two days: they are many, and the audit log keeps what they did.
 """
 
 from __future__ import annotations
@@ -16,9 +20,12 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
+from sqlalchemy import delete
+
 from app.adapters.fda import OpenFDAClient
 from app.models import Job
-from app.services import inbox, orders, planner, recalls, sourcing
+from app.models.enums import JobStatus
+from app.services import inbox, jobs, orders, planner, recalls, sourcing
 from app.services.context import Ctx
 from app.services.external_signals import refresh_signals
 from app.telegram import notify as telegram_notify
@@ -45,6 +52,16 @@ def morning_plan(ctx: Ctx, job: Job) -> dict[str, Any]:
     }
 
 
+def process_inbox(ctx: Ctx, job: Job) -> dict[str, Any]:
+    done = inbox.sweep_inbox(ctx, limit=1)
+    more = inbox.due_messages(ctx, 1)
+    if more:
+        jobs.enqueue(
+            ctx.session, ctx.tenant_id, "process_inbox", period=f"next-{more[0].id}-{job.id}"
+        )
+    return {"inbox": done, "more": bool(more)}
+
+
 def hourly_sweep(ctx: Ctx, job: Job) -> dict[str, Any]:
     return {
         "inbox": inbox.sweep_inbox(ctx),
@@ -57,6 +74,7 @@ def nightly(ctx: Ctx, job: Job) -> dict[str, Any]:
     r = refresh_signals(ctx)
     since = ctx.now.date() - timedelta(days=14)
     rc = recalls.poll_recalls(ctx, OpenFDAClient(), since=since)
+    prune_inbox_jobs(ctx)
     return {
         "weather_days": r.weather_days,
         "holidays_added": r.holidays_added,
@@ -65,8 +83,19 @@ def nightly(ctx: Ctx, job: Job) -> dict[str, Any]:
     }
 
 
+def prune_inbox_jobs(ctx: Ctx) -> None:
+    ctx.session.execute(
+        delete(Job).where(
+            Job.name == "process_inbox",
+            Job.status == JobStatus.SUCCEEDED,
+            Job.finished_at < ctx.now - timedelta(days=2),
+        )
+    )
+
+
 HANDLERS: dict[str, Callable[[Ctx, Job], dict[str, Any]]] = {
     "morning_plan": morning_plan,
+    "process_inbox": process_inbox,
     "hourly_sweep": hourly_sweep,
     "nightly": nightly,
 }

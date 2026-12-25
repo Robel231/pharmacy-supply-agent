@@ -2,8 +2,9 @@
 under row-level security, retry with backoff.
 
 - **Idempotency**: every job has the key `tenant:name:period` (period is the Addis
-  Ababa day for `morning_plan` and `nightly`, the hour for `hourly_sweep`), unique in
-  the table, so a scheduler that fires twice enqueues once.
+  Ababa day for `morning_plan` and `nightly`, the hour for `hourly_sweep`, the minute or
+  the message that landed for `process_inbox`), unique in the table, so a scheduler that
+  fires twice enqueues once.
 - **Claiming** crosses tenants, so it goes through `app_claim_job`, a SECURITY DEFINER
   function owned by a NOLOGIN role whose policy covers only `jobs`; the app role
   itself still sees one tenant at a time.
@@ -43,6 +44,8 @@ def period_for(name: str, now: datetime) -> str:
     local = now.astimezone(EAT)
     if name == "hourly_sweep":
         return local.strftime("%Y-%m-%dT%H")
+    if name == "process_inbox":
+        return local.strftime("%Y-%m-%dT%H:%M")
     return local.date().isoformat()
 
 

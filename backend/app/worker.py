@@ -8,6 +8,10 @@ In production the schedules come from outside (`POST /internal/jobs/{name}` with
 `X-Job-Secret`, e.g. from a cron service); in local development `--schedule` enqueues
 `morning_plan` from 06:00, `hourly_sweep` every hour and `nightly` from 02:00 Addis
 Ababa time. Idempotency keys make repeated enqueues harmless.
+
+Supplier replies do not wait for a schedule: delivering a message queues `process_inbox`.
+With `--schedule` the worker also looks once a minute for unread mail and queues the same
+job, which covers a missed trigger and mailboxes that cannot call us (Gmail).
 """
 
 from __future__ import annotations
@@ -17,12 +21,14 @@ import logging
 import os
 import socket
 import time
+import uuid
 from datetime import datetime
 
 from sqlalchemy import Engine
 
-from app.db import get_engine
-from app.services import jobs
+from app.db import get_engine, tenant_session
+from app.services import inbox, jobs
+from app.services.auth import tenant_ids
 from app.timeutil import EAT, now_utc
 
 log = logging.getLogger("app.worker")
@@ -46,6 +52,17 @@ def schedule_tick(engine: Engine, now: datetime | None = None) -> None:
     at = now or now_utc()
     for name in due_schedules(at):
         jobs.enqueue_all(engine, name, now=at)
+    inbox_tick(engine, at)
+
+
+def inbox_tick(engine: Engine, now: datetime) -> list[uuid.UUID]:
+    """The inbox safety net: queue `process_inbox` for every tenant with mail to read."""
+    queued = []
+    for tid in tenant_ids(engine):
+        with tenant_session(tid, engine) as s:
+            if inbox.needs_check(s) and jobs.enqueue(s, tid, "process_inbox", now=now):
+                queued.append(tid)
+    return queued
 
 
 def main(argv: list[str] | None = None) -> None:

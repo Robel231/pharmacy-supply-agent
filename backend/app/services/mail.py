@@ -19,6 +19,7 @@ from app.agent.prompts import WRITER_SYSTEM, facts_block
 from app.agent.schemas import EmailDraft
 from app.models import MailboxMessage, Supplier
 from app.models.enums import MailDirection
+from app.services import jobs
 from app.services.context import Ctx
 
 
@@ -84,6 +85,15 @@ def send(
         return ctx.mail.send(mail, at=ctx.now)
     msg = ctx.mail.send(mail)
     archive(ctx, msg, ref=ref, outbound=True)
+    return msg
+
+
+def deliver(ctx: Ctx, mail: OutgoingMail) -> MailMessage:
+    """A message lands in the pharmacy's LocalMailbox: store it and, in the same
+    transaction, queue the job that reads it, so a worker picks the reply up within
+    seconds. The job key is the message, so delivering twice queues once."""
+    msg = LocalMailbox(ctx.session, ctx.tenant_id, ctx.pharmacy_address).send(mail, at=ctx.now)
+    jobs.enqueue(ctx.session, ctx.tenant_id, "process_inbox", period=f"mail-{msg.provider_id}")
     return msg
 
 

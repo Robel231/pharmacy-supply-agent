@@ -14,14 +14,35 @@ from __future__ import annotations
 import argparse
 import logging
 import time
+import uuid
 
+from sqlalchemy import Engine, select
+
+from app.adapters.llm import LLM
 from app.db import get_engine, tenant_session
+from app.models import Supplier
 from app.services.auth import tenant_ids
 from app.services.context import make_ctx
 from app.simulator.engine import SimConfig, run_once, simulator_llm
 from app.tenancy import tenant_id_for
 
 log = logging.getLogger("app.simulator")
+
+
+def answer_tenant(engine: Engine, tid: uuid.UUID, cfg: SimConfig, llm: LLM) -> None:
+    """One transaction per supplier, so each reply arrives when it is written rather than
+    all together, and one that fails is tried again next round without losing the others."""
+    with tenant_session(tid, engine) as s:
+        q = select(Supplier.id).where(Supplier.is_active).order_by(Supplier.id)
+        supplier_ids = list(s.scalars(q))
+    for sid in supplier_ids:
+        try:
+            with tenant_session(tid, engine) as s:
+                ctx = make_ctx(s, actor="simulator")
+                for line in run_once(ctx, cfg, llm, supplier_id=sid):
+                    log.info(line)
+        except Exception:
+            log.exception("supplier %s could not answer; trying again next round", sid)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -39,9 +60,7 @@ def main(argv: list[str] | None = None) -> None:
     while True:
         tids = [tenant_id_for(args.tenant)] if args.tenant else tenant_ids(engine)
         for tid in tids:
-            with tenant_session(tid, engine) as s:
-                for line in run_once(make_ctx(s, actor="simulator"), cfg, llm):
-                    log.info(line)
+            answer_tenant(engine, tid, cfg, llm)
         if args.once:
             return
         time.sleep(args.interval)

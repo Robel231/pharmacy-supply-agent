@@ -247,7 +247,9 @@ def execute(ctx: Ctx, action: Action) -> Action:
 
 
 def _get(ctx: Ctx, action_id: int) -> Action:
-    action = ctx.session.get(Action, action_id)
+    # Locked until the decision commits: a second one arriving meanwhile (a double click,
+    # the web app and Telegram at once) waits, then finds the action already decided.
+    action = ctx.session.get(Action, action_id, with_for_update=True, populate_existing=True)
     if action is None:
         raise ActionError(f"no action {action_id}")
     return action

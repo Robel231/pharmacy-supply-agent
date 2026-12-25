@@ -21,12 +21,13 @@ from typing import Any
 from sqlalchemy import select
 
 from app.adapters.llm import LLM, MemoryRecorder
-from app.adapters.mail import LocalMailbox, MailMessage, OutgoingMail
+from app.adapters.mail import LocalMailbox, MailMessage, OutgoingMail, to_message
 from app.agent.prompts import SIMULATOR_SYSTEM, facts_block
 from app.agent.schemas import EmailDraft, etb
 from app.models import (
     RFQ,
     Action,
+    MailboxMessage,
     POLine,
     Product,
     PurchaseOrder,
@@ -36,10 +37,13 @@ from app.models import (
     SupplierProduct,
 )
 from app.models.enums import ActionKind, ActionStatus, POStatus, RFQStatus
+from app.services import mail as mail_service
 from app.services.context import Ctx, default_backend, model_config
 from app.services.inbox import get_cursor, set_cursor, thread_target
 from app.simulator.personas import PERSONAS, Persona, injection_text
 from app.timeutil import EAT
+
+MISSED_WINDOW = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -223,7 +227,8 @@ def answer(
     subject = draft.subject
     if facts["reference"] not in subject:
         subject = f"{subject} [{facts['reference']}]"
-    LocalMailbox(ctx.session, ctx.tenant_id, ctx.pharmacy_address).send(
+    mail_service.deliver(
+        ctx,
         OutgoingMail(
             from_addr=supplier.email,
             to_addr=ctx.pharmacy_address,
@@ -233,27 +238,71 @@ def answer(
             in_reply_to=msg.message_id,
             idempotency_key=f"sim:{msg.message_id}",
         ),
-        at=ctx.now,
     )
     return f"{supplier.name}: {facts['kind']} for {facts['reference']}"
 
 
-def run_once(ctx: Ctx, cfg: SimConfig | None = None, llm: LLM | None = None) -> list[str]:
-    """Answer every email to a supplier whose reply delay has passed. Returns a log."""
+def _missed(ctx: Ctx, address: str, cursor: str | None) -> list[MailMessage]:
+    """Recent emails behind the cursor that were never read. Row ids are taken at insert,
+    not at commit: an order from a long job can appear after a later RFQ was answered."""
+    rows = ctx.session.scalars(
+        select(MailboxMessage)
+        .where(
+            MailboxMessage.mailbox == address.lower(),
+            MailboxMessage.id <= int(cursor or 0),
+            MailboxMessage.read_at.is_(None),
+            MailboxMessage.created_at >= ctx.now - MISSED_WINDOW,
+        )
+        .order_by(MailboxMessage.id)
+    )
+    return [to_message(r) for r in rows]
+
+
+def _mark_read(ctx: Ctx, msg: MailMessage) -> None:
+    row = ctx.session.get(MailboxMessage, int(msg.provider_id))
+    if row is not None:
+        row.read_at = ctx.now
+
+
+def _already_answered(ctx: Ctx, supplier: Supplier, msg: MailMessage) -> bool:
+    reply = select(MailboxMessage.id).where(
+        MailboxMessage.in_reply_to == msg.message_id,
+        MailboxMessage.from_addr == supplier.email.lower(),
+    )
+    return ctx.session.scalar(reply.limit(1)) is not None
+
+
+def run_once(
+    ctx: Ctx,
+    cfg: SimConfig | None = None,
+    llm: LLM | None = None,
+    *,
+    supplier_id: int | None = None,
+) -> list[str]:
+    """Answer every email to a supplier (one, or all of them) whose reply delay has
+    passed. Returns a log."""
     cfg = cfg or SimConfig()
     llm = llm or simulator_llm()
     box = LocalMailbox(ctx.session, ctx.tenant_id, ctx.pharmacy_address)
     log: list[str] = []
-    suppliers = ctx.session.scalars(
-        select(Supplier).where(Supplier.is_active).order_by(Supplier.id)
-    )
-    for supplier in list(suppliers):
+    q = select(Supplier).where(Supplier.is_active).order_by(Supplier.id)
+    if supplier_id is not None:
+        q = q.where(Supplier.id == supplier_id)
+    for supplier in list(ctx.session.scalars(q)):
         if supplier.email.lower() in cfg.silent:
             continue
         persona = PERSONAS[supplier.persona]
         delay = timedelta(seconds=cfg.base_delay_s * persona.delay_factor)
         key = f"sim:{supplier.email.lower()}"
         cursor = get_cursor(ctx, key)
+        for m in _missed(ctx, supplier.email, cursor):
+            if m.sent_at + delay > ctx.now:
+                continue
+            if not _already_answered(ctx, supplier, m):
+                done = answer(ctx, llm, supplier, persona, m)
+                if done:
+                    log.append(done)
+            _mark_read(ctx, m)
         msgs, _ = box.list_new(supplier.email, cursor)
         for m in msgs:
             if m.sent_at + delay > ctx.now:
@@ -261,6 +310,7 @@ def run_once(ctx: Ctx, cfg: SimConfig | None = None, llm: LLM | None = None) -> 
             done = answer(ctx, llm, supplier, persona, m)
             if done:
                 log.append(done)
+            _mark_read(ctx, m)
             cursor = m.provider_id
         set_cursor(ctx, key, cursor)
     ctx.session.flush()

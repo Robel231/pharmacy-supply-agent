@@ -197,8 +197,18 @@ def _names(ctx: Ctx, pids: list[int]) -> dict[int, list[str]]:
     return out
 
 
+def _lock(ctx: Ctx, sourcing_ref: str) -> None:
+    """One writer per sourcing event until the transaction ends. The last reply (worker)
+    and a rejected counter-offer (web app) can both complete an event at the same moment;
+    without this each would award it and the orders would go out twice."""
+    key = func.hashtextextended(f"sourcing:{ctx.tenant_id}:{sourcing_ref}", 0)
+    ctx.session.execute(select(func.pg_advisory_xact_lock(key)))
+
+
 def handle_quote(ctx: Ctx, rfq: RFQ, parsed: SupplierMessage, message_id: str) -> str:
     """Record a supplier's quote (or decline) on its RFQ; counter if overpriced."""
+    _lock(ctx, rfq.sourcing_ref)
+    ctx.session.refresh(rfq)
     rfq.last_contact_at = ctx.now
     if rfq.status in (RFQStatus.AWARDED, RFQStatus.EXPIRED):
         return f"{rfq.reference}: reply after the award, kept for the record only"
@@ -352,8 +362,14 @@ def _maybe_counter(ctx: Ctx, rfq: RFQ, new: list[tuple[RFQLine, Quote]]) -> Acti
 def try_award(ctx: Ctx, sourcing_ref: str, *, force: bool = False) -> list[int] | None:
     """Award when every supplier has answered or the deadline passed. Returns the new
     purchase order ids, or None if it is not time yet (or already awarded)."""
+    _lock(ctx, sourcing_ref)
     rfqs = list(
-        ctx.session.scalars(select(RFQ).where(RFQ.sourcing_ref == sourcing_ref).order_by(RFQ.id))
+        ctx.session.scalars(
+            select(RFQ)
+            .where(RFQ.sourcing_ref == sourcing_ref)
+            .order_by(RFQ.id)
+            .execution_options(populate_existing=True)  # as they are now that we hold the lock
+        )
     )
     if not rfqs or any(r.status == RFQStatus.AWARDED for r in rfqs):
         return None
