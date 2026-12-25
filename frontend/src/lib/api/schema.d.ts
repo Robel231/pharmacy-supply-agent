@@ -455,6 +455,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chat/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chat Stream
+         * @description The same answer as `POST /chat`, as server-sent events: each tool call when it
+         *     starts and ends, the text while it is written, then `done` with the saved answer.
+         *     Send your own `conversation_id` to find the answer again if the connection drops.
+         */
+        post: operations["chat_stream_api_v1_chat_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/chat/{conversation_id}": {
         parameters: {
             query?: never;
@@ -1016,6 +1038,31 @@ export interface components {
              */
             plan_date: string;
         };
+        /**
+         * ChatDone
+         * @description The answer as saved. It replaces the text streamed before it.
+         */
+        ChatDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "done";
+            reply: components["schemas"]["ChatOut"];
+        };
+        /**
+         * ChatFailed
+         * @description Nothing was saved; the question can be asked again.
+         */
+        ChatFailed: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "error";
+            /** Message */
+            message: string;
+        };
         /** ChatIn */
         ChatIn: {
             /** Message */
@@ -1054,6 +1101,70 @@ export interface components {
             tokens_in: number;
             /** Tokens Out */
             tokens_out: number;
+        };
+        /** ChatStart */
+        ChatStart: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "start";
+            /** Conversation Id */
+            conversation_id: string;
+        };
+        /** ChatText */
+        ChatText: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text";
+            /** Delta */
+            delta: string;
+        };
+        /**
+         * ChatTextReset
+         * @description Drop the text shown so far: it was a remark before a tool call, or an attempt
+         *     that is being made again.
+         */
+        ChatTextReset: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text_reset";
+        };
+        /** ChatToolEnd */
+        ChatToolEnd: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool_end";
+            /** Index */
+            index: number;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            };
+            /** Ms */
+            ms: number;
+        };
+        /** ChatToolStart */
+        ChatToolStart: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool_start";
+            /** Index */
+            index: number;
+            /** Name */
+            name: string;
+            /** Args */
+            args: {
+                [key: string]: unknown;
+            };
         };
         /** CurvePoint */
         CurvePoint: {
@@ -3008,6 +3119,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_stream_api_v1_chat_stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
             /** @description Validation Error */

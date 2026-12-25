@@ -36,6 +36,8 @@ from app.adapters.llm.types import (
     LLMResponse,
     LLMTransientError,
     Message,
+    OnText,
+    StreamingBackend,
     Tier,
     ToolSpec,
 )
@@ -190,9 +192,12 @@ class LLM:
         tools: Sequence[ToolSpec],
         ref: str = "",
         temperature: float = 0.2,
+        on_text: OnText | None = None,
     ) -> Step:
         """One turn of a function-calling conversation with the agent model: the
-        answer is text, function calls, or both. Not cached: tool results change."""
+        answer is text, function calls, or both. Not cached: tool results change.
+        `on_text` gets the text while it is written; the returned step is complete
+        either way and is the one to keep."""
         req = LLMRequest(
             purpose=purpose,
             tier="agent",
@@ -202,7 +207,7 @@ class LLM:
             tools=tuple(tools),
             temperature=temperature,
         )
-        resp, usage = self._call(req, ref=ref, use_cache=False)
+        resp, usage = self._call(req, ref=ref, use_cache=False, on_text=on_text)
         return Step(resp, usage)
 
     # ---------------------------------------------------------------- internals
@@ -220,7 +225,19 @@ class LLM:
         # USD per million tokens = micro-USD per token.
         return round(tokens_in * p_in + tokens_out * p_out)
 
-    def _call(self, req: LLMRequest, *, ref: str, use_cache: bool) -> tuple[LLMResponse, Usage]:
+    def _generate(self, req: LLMRequest, on_text: OnText | None) -> LLMResponse:
+        if on_text is None:
+            return self.backend.generate(req)
+        if isinstance(self.backend, StreamingBackend):
+            return self.backend.stream(req, on_text)
+        resp = self.backend.generate(req)
+        if resp.text:
+            on_text(resp.text)
+        return resp
+
+    def _call(
+        self, req: LLMRequest, *, ref: str, use_cache: bool, on_text: OnText | None = None
+    ) -> tuple[LLMResponse, Usage]:
         self.requests.append(req)
         h = req.fingerprint()
         if use_cache and self.recorder is not None:
@@ -236,10 +253,12 @@ class LLM:
                 self._bucket(req.tier).acquire()
             t0 = time.perf_counter()
             try:
-                resp = self.backend.generate(req)
+                resp = self._generate(req, on_text)
             except LLMTransientError as e:
                 ms = int((time.perf_counter() - t0) * 1000)
                 self._log(req, h, None, ms, cached=False, error=f"transient: {e}"[:500], ref=ref)
+                if on_text is not None:
+                    on_text(None)  # the next attempt writes the answer from the start
                 if attempt >= self.config.max_retries:
                     raise LLMError(
                         f"{req.purpose}: gave up after {attempt + 1} attempts: {e}"

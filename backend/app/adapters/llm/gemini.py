@@ -1,6 +1,7 @@
 """Gemini through the `google-genai` SDK.
 
-One `generate_content` call per request. Structured output uses
+One `generate_content` call per request (`generate_content_stream` when the chat shows
+the answer while it is written). Structured output uses
 `response_mime_type="application/json"` with `response_json_schema` (the Pydantic
 model's JSON schema). Tools are declared with `parameters_json_schema`, and automatic
 function calling is off: our agent loop runs every tool itself, so each call is
@@ -10,6 +11,8 @@ logged and checked. A model turn is passed back as the SDK's own `Content` objec
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -23,6 +26,7 @@ from app.adapters.llm.types import (
     LLMResponse,
     LLMTransientError,
     Message,
+    OnText,
 )
 
 TRANSIENT_CODES = {408, 409, 429, 500, 502, 503, 504}
@@ -39,40 +43,76 @@ class GeminiClient:
         )
 
     def generate(self, request: LLMRequest) -> LLMResponse:
-        config = types.GenerateContentConfig(
-            system_instruction=request.system or None,
-            temperature=request.temperature,
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-        )
-        if request.response_schema is not None:
-            config.response_mime_type = "application/json"
-            config.response_json_schema = request.response_schema
-        if request.tools:
-            config.tools = [
-                types.Tool(
-                    function_declarations=[
-                        types.FunctionDeclaration(
-                            name=t.name,
-                            description=t.description,
-                            parameters_json_schema=t.parameters,
-                        )
-                        for t in request.tools
-                    ]
-                )
-            ]
-        try:
-            resp = self._client.models.generate_content(
-                model=request.model,
-                contents=[to_content(m) for m in request.messages],
-                config=config,
-            )
-        except errors.APIError as e:
-            if e.code in TRANSIENT_CODES:
-                raise LLMTransientError(f"gemini {e.code}: {e.message}") from e
-            raise LLMError(f"gemini {e.code}: {e.message}") from e
-        except (httpx.TimeoutException, httpx.TransportError) as e:
-            raise LLMTransientError(f"gemini transport: {e}") from e
+        with _classified_errors():
+            resp = self._client.models.generate_content(**_arguments(request))
         return from_response(resp, request.model)
+
+    def stream(self, request: LLMRequest, on_text: OnText) -> LLMResponse:
+        """The same call, handing out text as it is written. Every part of every chunk is
+        kept in order, so the turn goes back to the model with its thought signatures."""
+        parts: list[types.Part] = []
+        usage = feedback = None
+        answered = False
+        with _classified_errors():
+            for chunk in self._client.models.generate_content_stream(**_arguments(request)):
+                usage = chunk.usage_metadata or usage
+                feedback = chunk.prompt_feedback or feedback
+                for candidate in (chunk.candidates or [])[:1]:
+                    answered = True
+                    for part in (candidate.content.parts or []) if candidate.content else []:
+                        if part.text or part.function_call or part.thought_signature:
+                            parts.append(part)
+                        if part.text and not part.thought:
+                            on_text(part.text)
+        content = types.Content(role="model", parts=parts)
+        whole = types.GenerateContentResponse(
+            candidates=[types.Candidate(content=content)] if answered else [],
+            usage_metadata=usage,
+            prompt_feedback=feedback,
+        )
+        return from_response(whole, request.model)
+
+
+@contextmanager
+def _classified_errors() -> Iterator[None]:
+    """SDK and network errors as ours: worth retrying, or not."""
+    try:
+        yield
+    except errors.APIError as e:
+        if e.code in TRANSIENT_CODES:
+            raise LLMTransientError(f"gemini {e.code}: {e.message}") from e
+        raise LLMError(f"gemini {e.code}: {e.message}") from e
+    except (httpx.TimeoutException, httpx.TransportError) as e:
+        raise LLMTransientError(f"gemini transport: {e}") from e
+
+
+def _arguments(request: LLMRequest) -> dict[str, Any]:
+    config = types.GenerateContentConfig(
+        system_instruction=request.system or None,
+        temperature=request.temperature,
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    )
+    if request.response_schema is not None:
+        config.response_mime_type = "application/json"
+        config.response_json_schema = request.response_schema
+    if request.tools:
+        config.tools = [
+            types.Tool(
+                function_declarations=[
+                    types.FunctionDeclaration(
+                        name=t.name,
+                        description=t.description,
+                        parameters_json_schema=t.parameters,
+                    )
+                    for t in request.tools
+                ]
+            )
+        ]
+    return {
+        "model": request.model,
+        "contents": [to_content(m) for m in request.messages],
+        "config": config,
+    }
 
 
 def to_content(m: Message) -> types.Content:

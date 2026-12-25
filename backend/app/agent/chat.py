@@ -9,7 +9,9 @@ turns (text only) are sent as context.
 
 from __future__ import annotations
 
+import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,12 +38,36 @@ class ChatReply:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
 
+    def as_dict(self) -> dict[str, Any]:
+        """The shape of the API's `ChatOut`."""
+        return {
+            "conversation_id": self.conversation_id,
+            "answer": self.answer,
+            "tool_calls": self.tool_calls,
+            "tokens_in": self.usage.tokens_in,
+            "tokens_out": self.usage.tokens_out,
+        }
+
+
+# What happens while the answer is made, for a page that shows it live: `tool_start`,
+# `tool_end`, `text` (a piece of the answer) and `text_reset` (drop the text so far).
+Emit = Callable[[dict[str, Any]], None]
+
+
+def _silent(event: dict[str, Any]) -> None:
+    """Nobody watches: the reply is all the caller needs."""
+
 
 def history(ctx: Ctx, conversation_id: str) -> list[Message]:
+    """The recent turns of this user's own conversation. The id comes from the client, so
+    another user's conversation must not become context."""
     rows = list(
         ctx.session.scalars(
             select(ChatMessage)
-            .where(ChatMessage.conversation_id == conversation_id)
+            .where(
+                ChatMessage.conversation_id == conversation_id,
+                ChatMessage.user_id == ctx.user_id,
+            )
             .order_by(ChatMessage.id.desc())
             .limit(HISTORY_TURNS)
         )
@@ -56,8 +82,13 @@ def ask(
     role: UserRole,
     user_name: str,
     conversation_id: str | None = None,
+    emit: Emit = _silent,
 ) -> ChatReply:
     conv = conversation_id or uuid.uuid4().hex
+
+    def on_text(delta: str | None) -> None:
+        emit({"type": "text_reset"} if delta is None else {"type": "text", "delta": delta})
+
     messages = [*history(ctx, conv), Message("user", text)]
     ctx.session.add(
         ChatMessage(
@@ -87,6 +118,7 @@ def ask(
                 messages=messages,
                 tools=specs,
                 ref=f"chat:{conv}",
+                on_text=on_text,
             )
         except LLMError as e:
             answer = f"Sorry, the assistant is unavailable right now ({str(e)[:120]})."
@@ -99,8 +131,15 @@ def ask(
         messages.append(
             Message("model", resp.text, function_calls=resp.function_calls, raw=resp.raw)
         )
+        if resp.text:
+            emit({"type": "text_reset"})  # a remark before the tool calls, not the answer
         for fc in resp.function_calls:
+            n = len(reply.tool_calls)
+            emit({"type": "tool_start", "index": n, "name": fc.name, "args": fc.args})
+            t0 = time.perf_counter()
             result = tools.call(tc, fc.name, fc.args)
+            ms = round((time.perf_counter() - t0) * 1000)
+            emit({"type": "tool_end", "index": n, "result": result, "ms": ms})
             reply.tool_calls.append({"name": fc.name, "args": fc.args, "result": result})
             messages.append(Message("tool", tool_name=fc.name, tool_result=result))
     else:
@@ -120,6 +159,7 @@ def ask(
                 messages=messages,
                 tools=[],
                 ref=f"chat:{conv}",
+                on_text=on_text,
             )
             reply.usage.add(step.usage)
             answer = step.response.text.strip()

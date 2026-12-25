@@ -29,6 +29,7 @@ from app.adapters.llm import (
 )
 from app.adapters.llm.gemini import GeminiClient, from_response, to_content
 from app.adapters.llm.ratelimit import TokenBucket
+from app.adapters.llm.types import OnText
 from app.agent.prompts import facts_block, untrusted_block
 from app.agent.schemas import EmailDraft, SupplierMessage, parse_day, parse_etb
 
@@ -265,6 +266,53 @@ def test_gemini_maps_schema_tools_and_usage() -> None:
     cfg = models.kwargs["config"]
     assert cfg.response_mime_type == "application/json"
     assert cfg.response_json_schema == {"type": "object"} and cfg.tools is None
+
+
+def test_gemini_stream_hands_out_text_and_keeps_every_signed_part() -> None:
+    def chunk(*parts: gt.Part, tokens_out: int = 0) -> gt.GenerateContentResponse:
+        r = gemini_response(list(parts))
+        assert r.usage_metadata is not None
+        r.usage_metadata.candidates_token_count = tokens_out
+        return r
+
+    call = gt.Part(function_call=gt.FunctionCall(name="get_stock", args={"product": "x"}),
+                   thought_signature=b"sig")  # fmt: skip
+    chunks = [chunk(gt.Part(text="hmm", thought=True)), chunk(gt.Part(text="Let me ")),
+              chunk(gt.Part(text="look."), tokens_out=4), chunk(gt.Part(text="")),
+              chunk(call, tokens_out=30)]  # fmt: skip
+    models = SimpleNamespace(generate_content_stream=lambda **_: iter(chunks))
+    seen: list[str | None] = []
+    resp = GeminiClient("", client=SimpleNamespace(models=models)).stream(
+        LLMRequest("chat", "agent", "m", "", (Message("user", "x"),)), seen.append
+    )
+    assert seen == ["Let me ", "look."] and resp.text == "Let me look."
+    assert [c.name for c in resp.function_calls] == ["get_stock"]
+    assert (resp.tokens_in, resp.tokens_out) == (120, 35)  # the last chunk's totals, not a sum
+    back = to_content(Message("model", raw=resp.raw))
+    assert back.parts and back.parts[-1].thought_signature == b"sig" and len(back.parts) == 4
+
+
+def test_a_stream_that_breaks_starts_again_from_nothing() -> None:
+    class Breaks(FakeLLM):
+        left = 1
+
+        def stream(self, request: LLMRequest, on_text: OnText) -> LLMResponse:
+            if self.left:
+                self.left -= 1
+                on_text("Half an ans")
+                raise LLMTransientError("connection lost")
+            return super().stream(request, on_text)
+
+    backend = Breaks(None)
+    backend.push("chat.turn", "The whole answer in more than four words.")
+    rec = MemoryRecorder()
+    llm, _ = make(backend, rec)
+    seen: list[str | None] = []
+    step = llm.step(purpose="chat.turn", system="", messages=[Message("user", "x")], tools=[],
+                    on_text=seen.append)  # fmt: skip
+    assert seen[:2] == ["Half an ans", None]
+    assert "".join(s or "" for s in seen[2:]) == step.response.text and len(seen) > 3
+    assert [c.error is None for c in rec.calls] == [False, True]
 
 
 def test_gemini_errors_are_classified() -> None:

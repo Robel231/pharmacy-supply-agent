@@ -34,6 +34,7 @@ export const API_OPERATIONS = [
   "POST /api/v1/auth/login",
   "POST /api/v1/auth/logout",
   "POST /api/v1/chat",
+  "POST /api/v1/chat/stream",
   "POST /api/v1/plan/explain",
   "POST /api/v1/plan/run",
   "POST /api/v1/plan/what-if",

@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 
 Role = Literal["user", "model", "tool"]
 Tier = Literal["agent", "fast"]
@@ -139,6 +140,11 @@ class LLMResponse:
         )
 
 
+# Receives the answer's text piece by piece while the model writes it. None means "drop
+# what you have": the attempt failed half way and starts again.
+OnText = Callable[[str | None], None]
+
+
 class LLMBackend(Protocol):
     """One provider. `generate` makes exactly one model call (no retries, no cache):
     the wrapper in `app.adapters.llm.client` adds those."""
@@ -146,6 +152,14 @@ class LLMBackend(Protocol):
     name: str
 
     def generate(self, request: LLMRequest) -> LLMResponse: ...
+
+
+@runtime_checkable
+class StreamingBackend(Protocol):
+    """A provider that can also hand out the text while it is written. The returned
+    response is the same as `generate`'s."""
+
+    def stream(self, request: LLMRequest, on_text: OnText) -> LLMResponse: ...
 
 
 def estimate_tokens(text: str) -> int:

@@ -19,6 +19,7 @@ from Gemini (`LLM_PROVIDER=gemini`), which the evals measure in `--live` mode.
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from app.adapters.llm.types import (
     LLMBackend,
     LLMRequest,
     LLMResponse,
+    OnText,
     estimate_tokens,
 )
 
@@ -71,6 +73,14 @@ class FakeLLM:
                 f"no fixture for {request.purpose} ({request.fingerprint()[:12]})"
             )
         return self._usage(request, script(request))
+
+    def stream(self, request: LLMRequest, on_text: OnText) -> LLMResponse:
+        """The same answer, handed out a few words at a time."""
+        resp = self.generate(request)
+        words = re.findall(r"\s*\S+\s*", resp.text)
+        for i in range(0, len(words), 4):
+            on_text("".join(words[i : i + 4]))
+        return resp
 
     @staticmethod
     def _usage(request: LLMRequest, resp: LLMResponse) -> LLMResponse:

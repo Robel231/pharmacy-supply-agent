@@ -2,23 +2,28 @@
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query, Response
+from fastapi.sse import EventSourceResponse
+from pydantic import TypeAdapter
 from sqlalchemy import select
 
 from app.agent.chat import ask
-from app.api.deps import CtxDep, DbDep, OwnerDep, UserDep
+from app.agent.stream import stream_answer
+from app.api.deps import CtxDep, DbDep, OpenCtxDep, OwnerDep, UserDep
 from app.api.schemas import (
     AuditOut,
+    ChatEvent,
     ChatIn,
     ChatMessageOut,
     ChatOut,
     JobOut,
     SettingsIn,
     SettingsOut,
-    ToolCallOut,
     UsageOut,
     UsageRow,
 )
@@ -28,6 +33,8 @@ from app.services.audit import audit
 from app.timeutil import now_utc
 
 router = APIRouter(tags=["agent"])
+
+EVENT: TypeAdapter[ChatEvent] = TypeAdapter(ChatEvent)
 
 
 @router.post("/chat", response_model=ChatOut)
@@ -39,13 +46,31 @@ def chat(body: ChatIn, user: UserDep, ctx: CtxDep) -> ChatOut:
         user_name=user.full_name,
         conversation_id=body.conversation_id,
     )
-    return ChatOut(
-        conversation_id=reply.conversation_id,
-        answer=reply.answer,
-        tool_calls=[ToolCallOut(**c) for c in reply.tool_calls],
-        tokens_in=reply.usage.tokens_in,
-        tokens_out=reply.usage.tokens_out,
-    )
+    return ChatOut.model_validate(reply.as_dict())
+
+
+def uncompressed(response: Response) -> None:
+    """Proxies that compress (the Next server does) would hold small events back."""
+    response.headers["Cache-Control"] = "no-transform"
+
+
+@router.post(
+    "/chat/stream", response_class=EventSourceResponse, dependencies=[Depends(uncompressed)]
+)
+async def chat_stream(
+    body: ChatIn, user: UserDep, open_ctx: OpenCtxDep
+) -> AsyncIterator[ChatEvent]:
+    """The same answer as `POST /chat`, as server-sent events: each tool call when it
+    starts and ends, the text while it is written, then `done` with the saved answer.
+    Send your own `conversation_id` to find the answer again if the connection drops."""
+    async for event in stream_answer(
+        open_ctx,
+        body.message,
+        role=UserRole(user.role),
+        user_name=user.full_name,
+        conversation_id=body.conversation_id or uuid.uuid4().hex,
+    ):
+        yield EVENT.validate_python(event)
 
 
 @router.get("/chat/{conversation_id}", response_model=list[ChatMessageOut])

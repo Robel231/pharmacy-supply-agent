@@ -6,7 +6,7 @@ are Addis Ababa days."""
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -457,6 +457,57 @@ class ChatOut(Model):
     tool_calls: list[ToolCallOut]
     tokens_in: int
     tokens_out: int
+
+
+class ChatStart(BaseModel):
+    type: Literal["start"]
+    conversation_id: str
+
+
+class ChatToolStart(BaseModel):
+    type: Literal["tool_start"]
+    index: int
+    name: str
+    args: dict[str, Any]
+
+
+class ChatToolEnd(BaseModel):
+    type: Literal["tool_end"]
+    index: int
+    result: dict[str, Any]
+    ms: int
+
+
+class ChatText(BaseModel):
+    type: Literal["text"]
+    delta: str
+
+
+class ChatTextReset(BaseModel):
+    """Drop the text shown so far: it was a remark before a tool call, or an attempt
+    that is being made again."""
+
+    type: Literal["text_reset"]
+
+
+class ChatDone(BaseModel):
+    """The answer as saved. It replaces the text streamed before it."""
+
+    type: Literal["done"]
+    reply: ChatOut
+
+
+class ChatFailed(BaseModel):
+    """Nothing was saved; the question can be asked again."""
+
+    type: Literal["error"]
+    message: str
+
+
+ChatEvent = Annotated[
+    ChatStart | ChatToolStart | ChatToolEnd | ChatText | ChatTextReset | ChatDone | ChatFailed,
+    Field(discriminator="type"),
+]
 
 
 class ChatMessageOut(Model):
