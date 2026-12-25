@@ -2,7 +2,7 @@
 
 The sound is sent to the model through the one wrapper, with a schema and no tools, and is
 not kept: it is never written to disk, cached or logged. What the transcript then may do
-is decided by the chat agent (`agent.chat.ask(voice_language=...)`), which has no tool
+is decided by the chat agent (`agent.chat.ask(spoken_in=...)`), which has no tool
 to approve or reject anything when the question was spoken."""
 
 from __future__ import annotations

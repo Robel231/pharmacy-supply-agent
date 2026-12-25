@@ -26,8 +26,9 @@ from app.api.schemas import (
 from app.core.receiving_schema import ExtractedInvoice
 from app.core.three_way_match import MatchResult
 from app.models import Branch, Product, PurchaseOrder, Recall, RecallMatch
-from app.models.enums import RecallMatchStatus
+from app.models.enums import RecallMatchStatus, UserRole
 from app.services import backtest, expiry_risk, recalls, receiving
+from app.services.auth import AuthUser
 from app.services.context import Ctx
 from app.timeutil import today_eat
 
@@ -184,11 +185,15 @@ def _out(po: PurchaseOrder, ext: ExtractedInvoice, r: MatchResult) -> ReceivingO
     )
 
 
-def _po(ctx: Ctx, po_id: int) -> PurchaseOrder:
+def _po(ctx: Ctx, user: AuthUser, po_id: int) -> PurchaseOrder:
+    """The order, for the owner or the branch it is delivered to."""
     try:
-        return receiving.get_po(ctx, po_id)
+        po = receiving.get_po(ctx, po_id)
     except receiving.ReceivingError as e:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
+    if user.role != UserRole.OWNER and po.branch_id != user.branch_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such order")
+    return po
 
 
 @router.post("/receiving/{po_id}/extract", response_model=ReceivingOut)
@@ -201,7 +206,7 @@ def receiving_extract(
     data = image.file.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "image over 8 MB")
-    po = _po(ctx, po_id)
+    po = _po(ctx, user, po_id)
     ext = receiving.extract(ctx, po, data, image.content_type or "image/png")
     return _out(po, ext, receiving.match(ctx, po, ext))
 
@@ -217,7 +222,7 @@ def receiving_confirm(
         ext = ExtractedInvoice.model_validate_json(extraction)
     except ValidationError as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e)[:500]) from e
-    po = _po(ctx, po_id)
+    po = _po(ctx, user, po_id)
     try:
         result, batch_ids, claim = receiving.confirm(ctx, po, ext)
     except receiving.ReceivingError as e:

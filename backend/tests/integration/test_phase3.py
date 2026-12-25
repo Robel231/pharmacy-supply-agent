@@ -20,8 +20,15 @@ from app.core.receiving_schema import ExtractedInvoice, ExtractedLine
 from app.db import tenant_session
 from app.demo import recall_prep
 from app.main import app
-from app.models import Action, Batch, POLine, Product, PurchaseOrder, RecallMatch, Supplier
-from app.models.enums import ActionKind, ActionStatus, BatchStatus, POStatus, RecallMatchStatus
+from app.models import Action, Batch, POLine, Product, PurchaseOrder, RecallMatch, Supplier, User
+from app.models.enums import (
+    ActionKind,
+    ActionStatus,
+    BatchStatus,
+    POStatus,
+    RecallMatchStatus,
+    UserRole,
+)
 from app.seed.generator import generate
 from app.seed.loader import load
 from app.services import receiving
@@ -178,6 +185,39 @@ def test_receiving_extract_endpoint_reads_a_demo_photo(
         f"/api/v1/receiving/{po_id}/extract", files={"image": ("x.txt", b"hi", "text/plain")}
     )
     assert bad.status_code == 415
+
+
+def test_only_the_receiving_branch_and_the_owner_can_receive(
+    app_engine: Engine, tenant: uuid.UUID, client: TestClient
+) -> None:
+    with tenant_session(tenant, app_engine) as s:
+        po, _ = _confirmed_po(make_ctx(s, now=NOW, backend=FakeLLM()), "PO-P3-0003")
+        po_id, branch_id = po.id, po.branch_id
+        staff = select(User.email).where(User.role == UserRole.BRANCH_STAFF)
+        own = s.scalar(staff.where(User.branch_id == branch_id))
+        other = s.scalar(staff.where(User.branch_id != branch_id).limit(1))
+    png = ASSETS / "invoice_1_meridian_clean.png"
+    settings = get_settings()
+
+    def extract_as(email: str | None, password: str) -> tuple[int, str]:
+        client.cookies.clear()
+        who = {"email": email, "password": password}
+        client.post("/api/v1/auth/login", json=who).raise_for_status()
+        r = client.post(
+            f"/api/v1/receiving/{po_id}/extract",
+            files={"image": (png.name, png.read_bytes(), "image/png")},
+        )
+        return r.status_code, r.text
+
+    try:
+        code, text = extract_as(own, settings.demo_staff_password)
+        assert code == 200, text
+        assert extract_as(other, settings.demo_staff_password)[0] == 404
+        body = {"extraction": ExtractedInvoice(supplier_name="X", lines=[]).model_dump_json()}
+        assert client.post(f"/api/v1/receiving/{po_id}/confirm", data=body).status_code == 404
+    finally:  # the other tests of this module use the owner's session
+        code, _ = extract_as("owner@p3-test.example", settings.demo_owner_password)
+    assert code == 200
 
 
 def test_expiry_risk_lists_return_deadlines(
